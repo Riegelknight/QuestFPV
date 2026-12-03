@@ -22,6 +22,8 @@ transmitters.
 To copy APKs and logs without developer mode, install **CX File Explorer** once from
 <https://cxfileexplorer.com/>; the headset can stay offline.
 
+<img width="640" alt="5-inch drone" src="media/drone-5inch.jpg" />
+
 ## Views
 
 One button on the right controller cycles **LOS → 2D screen → 3D screen → FPV**.
@@ -29,15 +31,6 @@ One button on the right controller cycles **LOS → 2D screen → 3D screen → 
 - **LOS** — passthrough or a virtual world, flown line of sight (12× giant in virtual worlds).
 - **Screen** — borderless 2D or stereo feed of the drone camera, placed where you look.
 - **FPV** — stereo from the drone camera with free head look and camera uptilt.
-
-## Drones
-
-Two favourite models and three different designs per class, picked under *Fluggefühl*; the flight model stays the
-same. Every part is its own piece, so a crash breaks the quad where it hit.
-
-| | |
-|:---:|:---:|
-| ![Whoop](media/drone-whoop.jpg) | ![5-inch](media/drone-5inch.jpg) |
 
 ## Controls
 
@@ -65,6 +58,8 @@ the stick pads.
 transmitters over USB-C OTG or Bluetooth. Sticks are taught in eight short steps; every button and
 switch is assignable, including the in-flight gate button. Gates added or removed in flight end the
 run - nothing counts until the next reset; a finished course locks the button.
+
+<img width="640" alt="Whoop drone" src="media/drone-whoop.jpg" />
 
 ## Race & Room
 
