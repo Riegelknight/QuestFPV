@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using FPVSim.Core;
 
 namespace FPVSim
 {
@@ -11,10 +12,13 @@ namespace FPVSim
     /// </summary>
     public static class Arsenal
     {
-        public const float ChargeTime = 2f;            // hold this long for a rocket
+        public const float ChargeTime = 1.7f;            // hold this long for a rocket
         const float ShotCooldown = 0.18f, RocketCooldown = 0.6f;
         static float chargeStart = -1f, readyAt;
-        static bool fullPulsed;
+        static bool fullPulsed, told;
+        static Gun gun;
+        /// <summary>A real charge started / ended (not for taps): combat tells the others, so they see the glow.</summary>
+        public static event System.Action<bool> ChargeChanged;
 
         static bool Combat => NetworkManager.HostRespawns;   // a combat session (combat on a track or capture the flag)
 
@@ -44,17 +48,23 @@ namespace FPVSim
         {
             var input = g.input;
             var d = g.drone;
-            if (d.Destroyed) { chargeStart = -1f; Barrier.ReleaseOwn(); return; }
+            // the gun on the quad: shown in a combat game (shots always leave from its place)
+            if (Combat && gun == null) gun = Gun.Attach(d.transform, d.Preset, d.CameraMount);
+            else if (!Combat && gun != null) { Object.Destroy(gun.gameObject); gun = null; }
+            if (gun != null && (gun.transform.parent != d.transform || gun.PresetId != d.Preset.id)) { Object.Destroy(gun.gameObject); gun = null; }
+            if (gun != null && gun.gameObject.activeSelf == d.Destroyed) gun.gameObject.SetActive(!d.Destroyed);
+            if (d.Destroyed) { EndCharge(); Barrier.ReleaseOwn(); return; }
 
             // ---- shoot: press starts charging, release fires (a tap = a shot, held long enough = a rocket)
             if (input.ShootRequested && chargeStart < 0f) { chargeStart = Time.time; fullPulsed = false; }
             if (chargeStart >= 0f)
             {
                 if (Charge >= 1f && !fullPulsed) { fullPulsed = true; Haptics.Pulse(0.35f, 0.06f); }
+                if (!told && Charge >= 0.12f) { told = true; gun?.SetCharging(true); ChargeChanged?.Invoke(true); }
                 if (!input.ShootHeld)
                 {
                     bool heavy = Charge >= 1f;
-                    chargeStart = -1f;
+                    EndCharge();
                     if (Time.time >= readyAt)
                     {
                         Rocket.Fire(d, g.view.IsRoom, heavy);
@@ -66,12 +76,91 @@ namespace FPVSim
             // ---- barrier: its own control, combat only
             if (Combat)
             {
-                if (input.BarrierRequested) Barrier.Shoot(d, g.view.IsRoom);
+                if (input.BarrierRequested) Barrier.Shoot(d, g.view.IsRoom, g.settings.barrierFollow);
                 else if (!input.BarrierHeld) Barrier.ReleaseOwn();
             }
         }
 
-        public static void Reset() { chargeStart = -1f; readyAt = 0f; }
+        static void EndCharge()
+        {
+            chargeStart = -1f;
+            if (!told) return;
+            told = false;
+            gun?.SetCharging(false);
+            ChargeChanged?.Invoke(false);
+        }
+
+        /// <summary>The quad model was rebuilt (another quad): the gun is made again on the next frame.</summary>
+        public static void Reset() { EndCharge(); readyAt = 0f; if (gun != null) Object.Destroy(gun.gameObject); gun = null; }
+    }
+
+
+    /// <summary>
+    /// The small gun under the front of the frame (combat): shots and nets leave from its tip, aimed where the
+    /// camera looks (it tilts with the camera). While a shot is charged it glows - everybody sees that.
+    /// </summary>
+    public class Gun : MonoBehaviour
+    {
+        Transform pivot, glow, halo;
+        Transform mount;            // your own quad: follows the camera tilt live
+        float r, chargeStart = -1f;
+        public string PresetId { get; private set; }
+        public float BarrelLength => r * 0.45f;
+
+        /// <summary>Gun pivot in the quad's own space: under the frame, in front of the centre.</summary>
+        public static Vector3 LocalPivot(QuadPreset p) => new Vector3(0f, -p.colliderRadius * 0.14f, p.cameraOffset.z + p.colliderRadius * 0.2f);
+
+        /// <summary>Where a shot leaves (world): the barrel tip, along the camera.</summary>
+        public static Vector3 Tip(DroneController d) =>
+            d.transform.TransformPoint(LocalPivot(d.Preset)) + d.CameraMount.forward * d.Preset.colliderRadius * 0.45f;
+
+        public static Gun Attach(Transform quad, QuadPreset p, Transform cameraMount)
+        {
+            var go = new GameObject("Gun");
+            go.transform.SetParent(quad, false);
+            go.transform.localPosition = LocalPivot(p);
+            var g = go.AddComponent<Gun>();
+            g.r = p.colliderRadius;
+            g.PresetId = p.id;
+            g.mount = cameraMount;
+            g.Build(p.cameraUptiltDeg);
+            return g;
+        }
+
+        void Build(float uptilt)
+        {
+            pivot = new GameObject("Pivot").transform;
+            pivot.SetParent(transform, false);
+            pivot.localRotation = Quaternion.Euler(-uptilt, 0f, 0f);
+            var dark = MaterialLib.LitColor(new Color(0.12f, 0.12f, 0.13f));
+            var metal = MaterialLib.LitColor(new Color(0.5f, 0.5f, 0.53f));
+            float L = BarrelLength;
+            Prims.Make(PrimitiveType.Cube, pivot, new Vector3(0f, 0f, -r * 0.02f), new Vector3(r * 0.22f, r * 0.16f, r * 0.22f), dark, false, "Housing");
+            Prims.Make(PrimitiveType.Cylinder, pivot, new Vector3(0f, 0f, L * 0.5f), new Vector3(r * 0.08f, L * 0.5f, r * 0.08f), metal, false, "Barrel", Quaternion.Euler(90f, 0f, 0f));
+            glow = Prims.Make(PrimitiveType.Sphere, pivot, new Vector3(0f, 0f, L), Vector3.zero, MaterialLib.AdditiveColor(new Color(1f, 0.55f, 0.15f, 1f)), false, "Glow").transform;
+            halo = Prims.Make(PrimitiveType.Sphere, pivot, new Vector3(0f, 0f, L), Vector3.zero, MaterialLib.AdditiveColor(new Color(1f, 0.3f, 0.05f, 0.5f)), false, "Halo").transform;
+            Prims.SetShadows(gameObject, false, false);
+        }
+
+        /// <summary>Charging glow on / off (charge time as for the shooter).</summary>
+        public void SetCharging(bool on)
+        {
+            if (on && chargeStart < 0f) chargeStart = Time.time;
+            if (!on) chargeStart = -1f;
+        }
+
+        void LateUpdate()
+        {
+            if (mount) pivot.localRotation = mount.localRotation;
+            var vis = transform.parent ? transform.parent.Find("Visual") : null;   // same layer as the model (FPV may hide it)
+            if (vis && vis.gameObject.layer != gameObject.layer) Prims.SetLayerRecursive(gameObject, vis.gameObject.layer);
+            float c = chargeStart < 0f ? -1f : Mathf.Clamp01((Time.time - chargeStart) / Arsenal.ChargeTime);
+            if (c < 0f) { glow.localScale = halo.localScale = Vector3.zero; return; }
+            bool full = c >= 1f;
+            float pulse = full ? 1f + 0.35f * Mathf.Sin(Time.time * 25f) : 1f + 0.1f * Mathf.Sin(Time.time * 12f);
+            glow.localScale = Vector3.one * r * (0.08f + 0.22f * c) * pulse;
+            halo.localScale = Vector3.one * r * (0.15f + 0.6f * c) * pulse;
+        }
     }
 
     /// <summary>
@@ -89,12 +178,15 @@ namespace FPVSim
     public class Barrier : MonoBehaviour
     {
         // balance: how fast it flies, how fast it grows, how long it may fly (= how far, how big at most)
-        const float BaseSpeed = 7f, StartHeight = 0.6f, MaxHeight = 5f, GrowRate = 3f, MaxTime = 2.2f, Cooldown = 1f, Thickness = 0.25f;
+        // the net opens like a shotgun spread: height = Spread x distance flown (from a point, no limit until it runs out)
+        const float BaseSpeed = 30f, StartHeight = 0.04f, Spread = 0.22f, MaxTime = 1.6f, Cooldown = 1f, Thickness = 0.25f;
         const float Aspect = 16f / 9f, DissolveTime = 0.6f;
         const int MaxPerPlayer = 25;
 
         /// <summary>Your own barrier (its number) started (origin, direction, speed) / was placed (position, rotation, size) / is gone.</summary>
-        public static event System.Action<int, Vector3, Vector3, float> Started;
+        public static event System.Action<int, Vector3, Vector3, float, bool> Started;   // ..., follows the shooter's view
+        /// <summary>Set by the combat game: another player's quad (pose and model) a following net hangs on; null = not shown.</summary>
+        public static System.Func<int, (Transform quad, QuadPreset preset)> RemoteQuad;
         public static event System.Action<int, Vector3, Quaternion, float> Placed;
         public static event System.Action<int> Removed;
 
@@ -108,6 +200,11 @@ namespace FPVSim
 
         Vector3 dir;
         int id, owner;
+        // "net follows the view": until it is placed it stays locked to the shooter's quad and aim, only its distance grows
+        bool follow;
+        Transform anchor, aim;
+        QuadPreset preset;
+        float dist;
         float speed, size, age, scale, dissolveAge = -1f;
         bool flying = true, isOwn;
         Transform visual;
@@ -117,20 +214,22 @@ namespace FPVSim
         Vector3[] scatter;
 
         // ---------------------------------------------------------------- your own
-        public static void Shoot(DroneController d, bool room)
+        public static void Shoot(DroneController d, bool room, bool follow)
         {
             if (CoolingDown || own != null) return;
             float s = room ? 0.12f : 1f;
-            var mount = d.CameraMount;
-            Vector3 dir = mount.forward;
-            Vector3 at = mount.position + dir * (d.Preset.colliderRadius + 0.6f * s);
-            // always a bit faster than you along the shot: you never catch your own net
-            float speed = BaseSpeed * s + Mathf.Max(0f, Vector3.Dot(d.Body.linearVelocity, dir)) * 1.15f;
+            Vector3 dir = d.CameraMount.forward;
+            Vector3 at = Gun.Tip(d);   // out of the gun under the frame, where the camera looks
+            // free: carried along by your own speed (you never catch your own net); following: it moves away from you at its own pace
+            float speed = BaseSpeed * s + (follow ? 0f : Mathf.Max(0f, Vector3.Dot(d.Body.linearVelocity, dir)) * 1.15f);
             own = Create(at, dir, speed, s, 0, true);
             own.id = nextId = (nextId + 1) & 0xFFFF;
+            if (follow) own.Lock(d.transform, d.CameraMount, d.Preset);
             Haptics.Pulse(0.25f, 0.05f);
-            Started?.Invoke(own.id, at, dir, speed);
+            Started?.Invoke(own.id, at, dir, speed, follow);
         }
+
+        void Lock(Transform quad, Transform aimMount, QuadPreset p) { follow = true; anchor = quad; aim = aimMount; preset = p; }
 
         /// <summary>Barrier control released: the net on its way stands still and hardens.</summary>
         public static void ReleaseOwn()
@@ -184,11 +283,16 @@ namespace FPVSim
         }
 
         // ---------------------------------------------------------------- other players' (from their messages)
-        public static void RemoteStart(int owner, int id, Vector3 at, Vector3 dir, float speed, float s)
+        public static void RemoteStart(int owner, int id, Vector3 at, Vector3 dir, float speed, float s, bool follow)
         {
             RemoteGone(owner, id);
             var b = Create(at, dir, speed, s, owner, false);
             b.id = id;
+            if (follow && RemoteQuad != null)
+            {
+                var q = RemoteQuad(owner);
+                if (q.quad != null && q.preset != null) b.Lock(q.quad, null, q.preset);   // hangs on their quad here, too
+            }
             remote[Key(owner, id)] = b;
         }
 
@@ -294,7 +398,16 @@ namespace FPVSim
         {
             if (!flying) return;
             float dt = Time.deltaTime;
-            transform.position += dir * speed * dt;
+            dist += speed * dt;
+            if (follow && dissolveAge < 0f && anchor != null && anchor.gameObject.activeInHierarchy)
+            {
+                // locked to the quad: out along its gun (your own: the live camera tilt; others: their quad's uptilt)
+                Vector3 aimDir = aim != null ? aim.forward : anchor.rotation * (Quaternion.Euler(-preset.cameraUptiltDeg, 0f, 0f) * Vector3.forward);
+                Vector3 tip = anchor.TransformPoint(Gun.LocalPivot(preset)) + aimDir * preset.colliderRadius * 0.45f;
+                dir = aimDir;
+                transform.SetPositionAndRotation(tip + aimDir * dist, Quaternion.LookRotation(aimDir, anchor.up));
+            }
+            else transform.position += dir * speed * dt;   // free (or its quad is gone): straight on
             if (dissolveAge >= 0f)
             {
                 dissolveAge += dt;
@@ -310,7 +423,7 @@ namespace FPVSim
             }
             age += dt;
             if (age > MaxTime) { Dissolve(); if (isOwn && own == this) own = null; return; }   // too long: gone, no cooldown
-            size = Mathf.Min(size + GrowRate * scale * dt, MaxHeight * scale);
+            size = StartHeight * scale + Spread * dist;   // keeps opening up all the way
             Apply();
         }
     }

@@ -147,6 +147,17 @@ namespace FPVSim
             c.rotation = Quaternion.LookRotation(fwd, up);
         }
 
+        /// <summary>FPV: the menu rides along with the head, always centred in the view (like the OSD).</summary>
+        void FollowHead()
+        {
+            var rig = game.rig;
+            var cam = rig.Cam.transform;
+            float scale = rig.Origin.lossyScale.x;
+            var c = canvas.transform;
+            c.position = cam.position + (cam.forward * 0.95f - cam.up * 0.05f) * scale;
+            c.rotation = Quaternion.LookRotation(cam.forward, cam.up);
+        }
+
         // ---------------------------------------------------------------- page building
         void Show(Action page)
         {
@@ -669,6 +680,7 @@ namespace FPVSim
                 () => { S.fpvView = Step(S.fpvView, -5, 40, 110); if (game.view.View == ViewKind.Fpv) game.view.RefreshSky(); },
                 () => { S.fpvView = Step(S.fpvView, 5, 40, 110); if (game.view.View == ViewKind.Fpv) game.view.RefreshSky(); });
             Toggle("FPV: eigene Drohne ausblenden", () => S.fpvHideQuad, v => { S.fpvHideQuad = v; if (game.view.View == ViewKind.Fpv) game.view.RefreshSky(); });
+            Toggle("Combat: Wand-Netz folgt dem Blick", () => S.barrierFollow, v => S.barrierFollow = v);
             Toggle("Ghost der Bestrunde", () => S.ghost, v => { S.ghost = v; game.race.OnQuadChanged(); });
             Stepper("Robustheit", () => S.crashToughness.ToString("0.0") + "x  (~" +
                         Mathf.RoundToInt(CrashModel.BreakSpeed(game.drone.Preset.id, S.crashToughness) * 3.6f) + " km/h)",
@@ -1146,6 +1158,7 @@ namespace FPVSim
                 ToggleOpen();
             }
             if (!IsOpen) { HideLasers(); return; }
+            if (game.view.View == ViewKind.Fpv) FollowHead();   // FPV: the menu stays in the middle of the view
             // while a stick wizard records, the sticks belong to it; afterwards they must come back to the centre first
             if (game.input.Learner.Running || game.input.Wizard.Running || game.input.Setup.Running) sideWait = true;
             else Navigate();

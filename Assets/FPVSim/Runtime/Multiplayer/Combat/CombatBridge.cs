@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
+using FPVSim.Core;
 using FPVSim.Net;
 using FPVSim.Net.Combat;
 using UnityEngine;
@@ -54,13 +55,16 @@ namespace FPVSim
             net = new CombatNet(s, this, ctf);
             net.News += m => game.race.Flash(m);
             // every rocket flies on every headset; one that hits your quad here counts (you decide that you were hit)
-            net.RemoteShot += (id, o, d, sp, heavy) => Rocket.Launch(o, d, sp, scale, null, game.settings.volume, heavy, id);
+            net.RemoteShot += (id, o, d, sp, heavy) => { Rocket.Launch(o, d, sp, scale, null, game.settings.volume, heavy, id); if (drones.TryGetValue(id, out var rd) && rd) rd.SetCharging(false); };
+            net.RemoteCharge += (id, on) => { if (drones.TryGetValue(id, out var rd) && rd) rd.SetCharging(on); };
+            Arsenal.ChargeChanged += OnCharge;
             Rocket.HitLocalQuad += OnRocketHit;
             // barriers: yours go out to everybody, theirs are built here from their messages
             Barrier.Started += net.BarrierStart;
             Barrier.Placed += net.BarrierPlace;
             Barrier.Removed += net.BarrierGone;
-            net.RemoteBarrierStart += (id, bi, o, d, sp) => Barrier.RemoteStart(id, bi, o, d, sp, scale);
+            net.RemoteBarrierStart += (id, bi, o, d, sp, follow) => Barrier.RemoteStart(id, bi, o, d, sp, scale, follow);
+            Barrier.RemoteQuad = id => drones.TryGetValue(id, out var rd) && rd && rd.gameObject.activeSelf ? (rd.transform, game.drone.Preset) : ((Transform)null, (QuadPreset)null);   // others are shown with your quad model
             net.RemoteBarrierPlace += (id, bi, p, r, sz) => Barrier.RemotePlace(id, bi, p, r, sz, scale);
             net.RemoteBarrierGone += Barrier.RemoteGone;
             net.RemoteBarriersAllGone += Barrier.RemoteGoneAll;
@@ -82,12 +86,14 @@ namespace FPVSim
         {
             if (net == null) return;
             Rocket.Fired -= OnFired;
+            Arsenal.ChargeChanged -= OnCharge;
             Rocket.HitLocalQuad -= OnRocketHit;
             Barrier.Started -= net.BarrierStart;
             Barrier.Placed -= net.BarrierPlace;
             Barrier.Removed -= net.BarrierGone;
             Barrier.ClearAll();
             Osd.Dead = null;
+            Barrier.RemoteQuad = null;
             Arsenal.Reset();
             game.drone.Broke -= OnBroke;
             game.drone.Physics.boost = 1f;
@@ -282,6 +288,8 @@ namespace FPVSim
         // ------------------------------------------------------------------ events
         void OnFired(Vector3 origin, Vector3 dir, float speed, bool heavy) { if (net != null && net.MapReady && !game.drone.Destroyed) net.Fire(origin, dir, speed, heavy); }
 
+        void OnCharge(bool on) { if (net != null && net.MapReady) net.Charge(on); }
+
         void OnRocketHit(int shooter, bool heavy) { if (net != null && !game.drone.Destroyed) net.HitBy(shooter, heavy); }
 
         void OnBroke() { if (!hostKill) net?.ReportCrash(); hostKill = false; }   // crashed into the map by yourself
@@ -310,6 +318,7 @@ namespace FPVSim
             {
                 if (p.id == s.LocalId) continue;
                 if (!drones.TryGetValue(p.id, out var d) || d == null) { d = RemoteDrone.Create(p.name, SlotColor[Mathf.Clamp(p.Slot, 0, 3)]); drones[p.id] = d; }
+                d.ShowGun(true);
                 d.Set(quad, 0, p.pos, p.rot, p.visible);
                 bool carries = ctf && net.Flag.state == FlagState.Carried && net.Flag.carrier == p.id;
                 d.SetName(carries ? p.name + "  [FLAGGE]" : p.name);

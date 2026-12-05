@@ -33,6 +33,12 @@ namespace FPVSim
 
         public void SetName(string n) { if (label) label.text = n; }
 
+        Gun gun;
+        bool wantGun, charging;
+        /// <summary>Combat: the gun under the frame (and its charging glow).</summary>
+        public void ShowGun(bool on) { wantGun = on; if (!on && gun) { Destroy(gun.gameObject); gun = null; } }
+        public void SetCharging(bool on) { charging = on; if (gun) gun.SetCharging(on); }
+
         bool highlighted;
         Material xray;
 
@@ -77,6 +83,12 @@ namespace FPVSim
                     if (marker != null) Destroy(marker.gameObject);
                     marker = Prims.Make(PrimitiveType.Sphere, transform, new Vector3(0, 0.06f * s, 0), Vector3.one * 0.05f * s, MaterialLib.UnlitColor(team), name: "Team").transform;
                 }
+            }
+            if (wantGun && (gun == null || gun.PresetId != presetId))
+            {
+                if (gun) Destroy(gun.gameObject);
+                gun = Gun.Attach(transform, QuadPreset.ById(presetId), null);
+                gun.SetCharging(charging);
             }
             transform.SetPositionAndRotation(pos, rot);
         }

@@ -66,7 +66,7 @@ namespace FPVSim.Net.Combat
         /// <summary>Health the flag carrier loses per second (the flag is heavy: hurry home).</summary>
         public const float CarrierDrain = 1f;
         const byte MsgState = 21, MsgShot = 22, MsgHp = 23, MsgDeath = 24, MsgRespawn = 25, MsgFlag = 26, MsgSnapshot = 27,
-                   MsgCapture = 28, MsgMap = 29, MsgBarStart = 31, MsgBarPlace = 32, MsgBarGone = 33;
+                   MsgCapture = 28, MsgMap = 29, MsgBarStart = 31, MsgBarPlace = 32, MsgBarGone = 33, MsgCharge = 34;
         const float StateHz = 25f, Delay = 0.1f, PickRadius = 3f, CaptureRadius = 4f, RespawnAfter = 3f, ReturnAfter = 15f;
 
         readonly NetSession s;
@@ -89,11 +89,13 @@ namespace FPVSim.Net.Combat
         /// <summary>You are back at your spawn.</summary>
         public event Action<Vector3, Quaternion> LocalRespawn;
         public event Action<string> News;
+        /// <summary>Another player started / stopped charging a shot (their gun glows).</summary>
+        public event Action<int, bool> RemoteCharge;
         /// <summary>Somebody scored: a new round (every headset clears all barriers itself).</summary>
         public event Action Captured;
         /// <summary>Another player's barrier: started (origin, direction, speed) / placed (position, rotation, size) / gone.</summary>
         /// <summary>Barrier messages: owner, the owner's number for that barrier, then the data.</summary>
-        public event Action<int, int, Vector3, Vector3, float> RemoteBarrierStart;
+        public event Action<int, int, Vector3, Vector3, float, bool> RemoteBarrierStart;
         public event Action<int, int, Vector3, Quaternion, float> RemoteBarrierPlace;
         public event Action<int, int> RemoteBarrierGone;
         /// <summary>A player left: all of their barriers go.</summary>
@@ -154,8 +156,9 @@ namespace FPVSim.Net.Combat
         }
 
         // your barrier: every headset flies / places / removes it the same way
-        public void BarrierStart(int id, Vector3 origin, Vector3 dir, float speed) { s.Begin().UShort((ushort)id).Vec(origin).Vec(dir).Float(speed); s.Send(MsgBarStart, true); }
+        public void BarrierStart(int id, Vector3 origin, Vector3 dir, float speed, bool follow) { s.Begin().UShort((ushort)id).Vec(origin).Vec(dir).Float(speed).Bool(follow); s.Send(MsgBarStart, true); }
         public void BarrierPlace(int id, Vector3 pos, Quaternion rot, float size) { s.Begin().UShort((ushort)id).Vec(pos).Rot(rot).Float(size); s.Send(MsgBarPlace, true); }
+        public void Charge(bool on) { s.Begin().Bool(on); s.Send(MsgCharge, true); }
         public void BarrierGone(int id) { s.Begin().UShort((ushort)id); s.Send(MsgBarGone, true); }
 
         /// <summary>Another player's rocket hit your quad (it flies here too).</summary>
@@ -354,9 +357,10 @@ namespace FPVSim.Net.Combat
                     break;
                 }
                 case MsgCapture: OnCapture(from, r.Byte()); break;
-                case MsgBarStart: { int bi = r.UShort(); var o = r.Vec(); var d = r.Vec(); RemoteBarrierStart?.Invoke(from, bi, o, d, r.Float()); break; }
+                case MsgBarStart: { int bi = r.UShort(); var o = r.Vec(); var d = r.Vec(); float sp = r.Float(); RemoteBarrierStart?.Invoke(from, bi, o, d, sp, r.Bool()); break; }
                 case MsgBarPlace: { int bi = r.UShort(); var bp = r.Vec(); var br = r.Rot(); RemoteBarrierPlace?.Invoke(from, bi, bp, br, r.Float()); break; }
                 case MsgBarGone: RemoteBarrierGone?.Invoke(from, r.UShort()); break;
+                case MsgCharge: RemoteCharge?.Invoke(from, r.Bool()); break;
                 case MsgMap:
                     if (s.IsHost) break;
                     local.ApplyMap(r.Str());

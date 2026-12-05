@@ -53,6 +53,7 @@ Status: ✅ bestätigt · 🟡 umgesetzt, auf der Brille ungetestet · ❌ offen
 - Hauptmenü startet mit **Umgebung**, dann **Ansicht**, dann **Strecken** (Name der geladenen Strecke sichtbar;
   Strecke speichern · Strecke laden · Zurücksetzen), dann Steuerung / Fluggefühl / Einstellungen.
 - **Statisches Layout:** Knöpfe bleiben an ihrem Platz, nicht verfügbare sind ausgegraut.
+- In FPV wandert das offene Menü mit dem Kopf mit (immer mittig im Bild, wie das OSD); sonst bleibt es im Raum stehen.
 - Zurücksetzen-Popup: **Alles zurücksetzen** · **Startplattform zurücksetzen** · Abbrechen.
 - Speichern: neue Strecke → Namenseingabe; bestehende → Überschreiben-Abfrage.
 - Strecke laden: Liste, Zurück · Strecke laden · Strecke löschen (ausgegraut ohne Auswahl). Ungespeichertes →
@@ -188,20 +189,25 @@ Status: ✅ bestätigt · 🟡 umgesetzt, auf der Brille ungetestet · ❌ offen
     Fertige Strecke: Zeiten und Bestzeitenliste zählen; unfertige oder keine Strecke: nur Abschüsse.
   - **Zwei Waffen auf zwei Tasten** (kein Wechseln):
     - **Schuss / Rakete** (Schießen-Taste; auch im Einzelspieler): loslassen feuert. Kurz = schneller Schuss
-      (90 m/s, 30 Schaden = 3–4 Treffer, 0,18 s Pause). 2 s halten = aufgeladen (Vibration, OSD „RAKETE!“) = Rakete
-      (deutlich langsamer, 28 m/s, aber ein Treffer zerstört, große Explosion, 0,6 s Pause). Raketen in der Luft
+      (180 m/s, 30 Schaden = 3–4 Treffer, 0,18 s Pause). 1,7 s halten = aufgeladen (Vibration, OSD „RAKETE!“) = Rakete
+      (langsamer, 75 m/s, aber ein Treffer zerstört, große Explosion, 0,6 s Pause). Alles kommt aus einem kleinen
+      Geschütz unten vorne am Frame (nur in Combat sichtbar), gezielt in Kamerarichtung (neigt sich mit dem
+      Kamerawinkel). Beim Aufladen glüht die Mündung – das sehen auch die anderen Spieler. Raketen in der Luft
       lassen sich mit Schüssen oder Raketen abschießen, auch die eigenen (nur Abstandsprüfung, kostet nichts).
-      Am Ende der Reichweite oder außerhalb der Arena (260 m um die Mitte) verschwinden Schüsse und Raketen still,
+      Am Ende der Reichweite oder mehr als 300 m vom Abschusspunkt entfernt verschwinden Schüsse und Raketen still,
       statt am Horizont zu explodieren. Nur die aufgeladene Rakete zerstört eine Wand (auf jeder Brille
       gleich, weil jede Rakete überall fliegt). Ladebalken unten im OSD.
     - **Wand** (nur in Combat; Quest: linker Trigger, da im Mehrspieler nicht gebaut wird; RC/Gamepad: „Wand
-      (halten)“ zuweisbar; Tastatur Q): Neon-Gitter im 16:9-Format (wie ein Bildschirm), für alle gleich (sanftes Cyan); solange gehalten, fliegt es vom Abschusspunkt gerade weiter (immer etwas schneller als die eigene
-      Drohne, man kann frei wegdrehen) und spreizt sich wie eine Schrotladung auf (bis 5 m hoch); loslassen = es
+      (halten)“ zuweisbar; Tastatur Q): Neon-Gitter im 16:9-Format (wie ein Bildschirm), für alle gleich (sanftes Cyan); kommt aus dem Geschütz, startet als Punkt und öffnet sich wie ein verschossenes
+      Netz / eine Schrotladung bis zum Ende immer weiter (Höhe = 0,22 × Flugstrecke). Einstellung „Combat: Wand-Netz
+      folgt dem Blick“ (Standard an): das Netz bleibt bis zum Loslassen an der eigenen Drohne und Blickrichtung
+      gelockt und entfernt sich nur mit 30 m/s – abschießen, 180 drehen, dann platzieren; die anderen sehen es an
+      deiner Drohne mitschwenken. Aus: frei abgeschossen (30 m/s plus eigenes Tempo), fliegt gerade weiter; loslassen = es
       härtet zur festen Wand (ruhiges Blaugrau, matt, leuchtender Rahmen – erkennbar kein
       Teil der Map, aber angenehm fürs Auge; neutral: egal wer sie gesetzt hat, jeder kann jede zerstören, auch die
       eigenen; hält Schüsse ab, Eingänge zubauen, nach einem
       180er vor dem Verfolger platzieren – Aufprall wie Boden). Alle sehen schon das fliegende Gitter und können eine
-      Rakete aufladen. Zu lange gehalten (2,2 s): das Gitter löst sich in der Entfernung sichtbar auf, kein Cooldown.
+      Rakete aufladen. Zu lange gehalten (1,6 s): das Gitter löst sich in der Entfernung sichtbar auf, kein Cooldown.
       Balance-Werte (Tempo, Wachstum, Flugzeit) stehen gesammelt oben in Barrier. Jeder Punkt im CTF
       (Touchdown) räumt alle Wände aller Spieler weg. Beliebig viele (Basis ausbauen); nach jedem Setzen 1 s Cooldown; Obergrenze 25 pro Spieler (dann
       verschwindet die älteste), damit die Brille nicht ins Ruckeln kommt. Jede Wand hat eine Nummer des Besitzers. Auf allen

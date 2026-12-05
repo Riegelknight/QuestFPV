@@ -13,6 +13,7 @@ namespace FPVSim
         /// <summary>Charged rockets in the air: any shot or rocket that passes close enough shoots them down.</summary>
         static readonly System.Collections.Generic.List<Rocket> airborne = new System.Collections.Generic.List<Rocket>();
         bool gone;
+        Vector3 origin;   // where it was fired: the arena check is around that, not the world origin (rooms have no floor at 0)
 
         Vector3 vel;
         float life, scale, volume;
@@ -28,11 +29,10 @@ namespace FPVSim
         public static void Fire(DroneController d, bool room, bool heavy)
         {
             float s = room ? 0.12f : 1f;
-            var mount = d.CameraMount;
-            Vector3 dir = mount.forward;
-            Vector3 at = mount.position + dir * d.Preset.colliderRadius - mount.up * 0.02f * s;
+            Vector3 dir = d.CameraMount.forward;   // aimed where the camera looks
+            Vector3 at = Gun.Tip(d);               // out of the gun under the front of the frame
             // straight along the camera axis, carried along by the quad's own speed in that direction
-            float speed = (heavy ? 28f : 90f) * s + Mathf.Max(0f, Vector3.Dot(d.Body.linearVelocity, dir));
+            float speed = (heavy ? 75f : 180f) * s + Mathf.Max(0f, Vector3.Dot(d.Body.linearVelocity, dir));
             Launch(at, dir, speed, s, d.Body, d.settings != null ? d.settings.volume : 0.7f, heavy, -1);
             Haptics.Pulse(heavy ? 0.3f : 0.12f, heavy ? 0.04f : 0.02f);
             Fired?.Invoke(at, dir, speed, heavy);
@@ -49,7 +49,8 @@ namespace FPVSim
             r.shooter = ignore;
             r.volume = volume;
             r.vel = dir.normalized * speed;
-            r.life = heavy ? (s < 0.5f ? 4.5f : 6f) : 1.6f;
+            r.life = heavy ? 4f : 1.4f;
+            r.origin = at;
             r.shooterId = shooterId;
             r.heavy = heavy;
             if (heavy) { r.BuildVisual(); airborne.Add(r); } else r.BuildBolt();
@@ -128,10 +129,10 @@ namespace FPVSim
             life -= dt;
             // out of range or out of the arena: just gone, no blast on the horizon
             Vector3 q = transform.position;
-            if (life <= 0f || new Vector2(q.x, q.z).sqrMagnitude > ArenaRadius * ArenaRadius * scale * scale || q.y > 150f * scale || q.y < -20f * scale) Vanish();
+            if (life <= 0f || (q - origin).sqrMagnitude > ArenaRadius * ArenaRadius * scale * scale) Vanish();
         }
 
-        const float ArenaRadius = 260f;   // past this (scaled for the room) a shot or rocket has left the playing area
+        const float ArenaRadius = 300f;   // this far from where it was fired (scaled for the room): out of the playing area
 
         void OnDestroy() { if (heavy) airborne.Remove(this); }
 

@@ -85,6 +85,8 @@ namespace FPVSim
         public bool fpvLookFixed = true;
         public float fpvView = 80f;
         public bool fpvHideQuad;
+        /// <summary>Combat: the barrier net stays locked to your quad and view until you place it (off: shot freely).</summary>
+        public bool barrierFollow = true;
         public bool showReticle = true;
         public bool showOsd = true;
         public bool showStickOverlay = false;    // live sticks in the OSD
