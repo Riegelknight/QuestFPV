@@ -20,7 +20,7 @@ transmitters.
 4. On first launch the system asks once for spatial-data permission — used only for the live depth sensor.
 
 To copy APKs and logs without developer mode, install **CX File Explorer** once from
-<https://cxfileexplorer.com/>; the headset can stay offline.
+<https://cxfileexplorer.com/>; the headset can stay offline (only multiplayer uses the network).
 
 <img width="640" alt="5-inch drone" src="media/drone-5inch.jpg" />
 
@@ -42,7 +42,7 @@ No arm button: the quad goes live once the throttle has been at zero, and stays 
 | A / B | restart / switch view |
 | Menu button | menu / pause · hold 2 s to quit |
 | Y / X (hold) | camera up / down |
-| Right trigger | rocket |
+| Right trigger | shot (hold to charge a rocket) |
 | Left trigger | place / delete gate (in flight: a gate around the quad, or delete the one it is in) |
 | Right grip / left grip | grab gate (in flight: turtle) / grab gate, kept upright |
 | Right stick click | recenter (virtual worlds: back to the start) |
@@ -71,6 +71,14 @@ In mixed reality the drone collides with your real room: the live depth sensor b
 room in 10 cm voxels — tables, ceilings and tunnels included, close-up detail kept when seen
 again from afar — that pauses in FPV and is saved with a track. Without
 a scan, an endless floor reaches the horizon.
+
+## Multiplayer
+
+2–4 players, peer to peer without any server. On the same Wi-Fi games show up by themselves; over
+the internet the host shares an IPv6 address (the router must let UDP 47777 in).
+**Race:** the host shares the track that is open (in a room with its voxels); joiners download it and
+keep it afterwards. Everyone flies with their own physics, the others fly along, best times at the side. **Combat:** everyone against everyone with shots, charged rockets and barrier walls (left trigger; a charged rocket breaks them) in the host's world (timed if its track is finished).
+**Capture the flag:** one flag in the middle of a virtual world, bring it into an opponent's base (touchdown).
 
 ## Build
 

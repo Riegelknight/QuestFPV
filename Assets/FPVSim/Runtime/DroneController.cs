@@ -127,12 +127,15 @@ namespace FPVSim
         {
             FC.rates = settings.rates;
             float mul = Mathf.Clamp(settings.rateMul, 0.3f, 3f);
-            FC.rateScale = mul * (Preset != null && Preset.id == "whoop65" ? 1.35f : 1f);   // whoop: livelier roll/pitch
+            FC.rateScale = mul;   // same rates on every quad: the pilot's own rates, as on the real radio
             FC.yawScale = mul;
             gravityScale = Mathf.Clamp(settings.gravityScale, 0.5f, 1.5f);
             Physics.thrustScale = settings.thrustScale;
-            Physics.response = Mathf.Clamp(settings.responseMs, 5f, 120f) * 0.001f * (Preset != null && Preset.id == "whoop65" ? 0.8f : 1f);
+            Physics.response = Mathf.Clamp(settings.responseMs, 5f, 120f) * 0.001f;
             Physics.dragScale = settings.dragScale;
+            Physics.gripScale = Mathf.Clamp(settings.gripScale, 0f, 3f);
+            Physics.motorLag = Mathf.Clamp(settings.motorLagMs, 5f, 80f) * 0.001f;
+            FC.thrustLinear = settings.thrustLinear;
             FC.throttleMid = settings.throttleMid;
             FC.throttleExpo = settings.throttleExpo;
         }
@@ -153,7 +156,7 @@ namespace FPVSim
             {
                 float frac = Preset.mass * 9.81f * gravityScale / Mathf.Max(4f * Preset.maxThrustPerMotor * Physics.thrustScale, 1e-4f);
                 float idle = Preset.idleThrottle * Preset.idleThrottle;
-                return Mathf.Sqrt(Mathf.Clamp01((frac - idle) / Mathf.Max(1f - idle, 1e-3f)));
+                return FC.ThrottleFor(Mathf.Clamp01((frac - idle) / Mathf.Max(1f - idle, 1e-3f)));
             }
         }
 

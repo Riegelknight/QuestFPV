@@ -76,6 +76,7 @@ namespace FPVSim
             view.worlds["arena"] = ArenaBuilder.Build();
             view.worlds["city"] = WorldBuilder.BuildCity();
             view.worlds["jungle"] = WorldBuilder.BuildJungle();
+            view.worlds["valley"] = ValleyBuilder.Build();
             QuestLog.Step("Welten gebaut");
             view.Init();
 
@@ -159,16 +160,19 @@ namespace FPVSim
 
         public void SetView(ViewKind v, bool screen3D)
         {
+            if (v == ViewKind.Screen && !view.IsRoom) v = ViewKind.Los;   // the screen exists only in mixed reality
             settings.screen3D = screen3D;
             view.SetView(v);
             settings.view = v;
             race.Flash(ViewManager.ViewName(v, screen3D));
         }
 
-        /// <summary>One button: sight > screen 2D > screen 3D > FPV > sight.</summary>
+        /// <summary>One button: sight > screen 2D > screen 3D > FPV > sight. Virtual worlds: sight <> FPV
+        /// (the screen is for mixed reality only: in a virtual world FPV goes straight to the goggle view).</summary>
         void NextView()
         {
             var v = view.View;
+            if (!view.IsRoom) { SetView(v == ViewKind.Fpv ? ViewKind.Los : ViewKind.Fpv, settings.screen3D); return; }
             if (v == ViewKind.Los) SetView(ViewKind.Screen, false);
             else if (v == ViewKind.Screen && !settings.screen3D) SetView(ViewKind.Screen, true);
             else if (v == ViewKind.Screen) SetView(ViewKind.Fpv, settings.screen3D);
@@ -213,6 +217,25 @@ namespace FPVSim
             race.Flash(copy.name + " geladen (" + copy.gates.Count + " Tore)");
         }
 
+        /// <summary>Multiplayer: the host's map becomes your working track (and, in a room, your working voxels) - it
+        /// stays when you leave the game. No voxels sent: your own room stays as it is.</summary>
+        public void LoadNetTrack(TrackData t, byte[] vox)
+        {
+            if (t.environment != settings.world || view.World != t.environment) SetWorld(t.environment);
+            t.name = "";
+            TrackStore.SaveCurrent(t);
+            race.LoadTrack(t);
+            if (t.environment == "room" && vox != null && room != null && room.Voxels != null)
+            {
+                room.Voxels.Import(vox);
+                PersistWorking();
+            }
+            ResetDrone();
+        }
+
+        /// <summary>Multiplayer host: the voxels of the room the track is in (null in the virtual worlds or without a scan).</summary>
+        public byte[] NetVoxels() => view.IsRoom && room != null && room.Voxels != null && room.Voxels.Occupied > 0 ? room.Voxels.Export() : null;
+
         /// <summary>Back to the standard track: no gates, the launch pad in front of you.</summary>
         /// <summary>The start pad 45 cm in front of the head, at chest height; the drone follows if it is still on the ground.</summary>
         void PutPadInFront()
@@ -230,6 +253,14 @@ namespace FPVSim
             if (view.View == ViewKind.Fpv) { race.Flash("Im FPV nicht möglich"); return; }
             PutPadInFront();
             race.Flash("Startplattform ausgerichtet");
+        }
+
+        /// <summary>Capture the flag: no track at all in this world (the working track becomes the empty one).</summary>
+        public void ClearTrack()
+        {
+            var t = TrackStore.Empty(settings.world);
+            TrackStore.SaveCurrent(t);
+            race.LoadTrack(t);
         }
 
         public void ResetToStandard()
@@ -328,15 +359,17 @@ namespace FPVSim
             UpdateLaunchZone();
             QuestPerformance.Tick();
             input.HoverThrottle = drone.HoverThrottle;
-            if (input.ResetRequested && !menu.IsOpen) { HandsAndControllers.ShowIntro = false; ResetDrone(); }
-            if (autoRespawnAt > 0f && Time.time > autoRespawnAt && !menu.IsOpen) ResetDrone(false);
+            // multiplayer combat: no own resets or auto-respawns; reset = your quad goes down at once, back after the respawn time
+            if (input.ResetRequested && !menu.IsOpen && !NetworkManager.HostRespawns) { HandsAndControllers.ShowIntro = false; ResetDrone(); }
+            else if (input.ResetRequested && !menu.IsOpen && NetworkManager.HostRespawns && !drone.Destroyed) drone.Break(Vector3.up, 1f);
+            if (autoRespawnAt > 0f && Time.time > autoRespawnAt && !menu.IsOpen && !NetworkManager.HostRespawns) ResetDrone(false);
             UpdateBuildLock();
             UpdateFreeCam();
             PlacePadIfNew();
             QualityOfLife();
             if (!menu.IsOpen)
             {
-                if (input.ShootRequested && !drone.Destroyed) Rocket.Fire(drone, view.IsRoom);
+                Arsenal.Tick(this);   // shot (charged = rocket); in combat also the barrier
                 if (input.ViewRequested) NextView();
                 if (input.CenterRequested)
                 {

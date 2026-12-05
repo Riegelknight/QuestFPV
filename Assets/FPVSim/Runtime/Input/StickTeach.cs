@@ -81,8 +81,7 @@ namespace FPVSim
         void UpdateMessage()
         {
             string now = releasing ? (Steps[step].ch == Throttle ? "OK - Gas wieder runter." : "OK - loslassen.") : Steps[step].prompt;
-            Message = "Schritt " + (step + 1) + "/" + Steps.Length + ":  " + now +
-                      (step + 1 < Steps.Length ? "\nDanach: " + Steps[step + 1].name : "");
+            Message = "Schritt " + (step + 1) + "/" + Steps.Length + ":  " + now;
         }
 
         public void Tick(float[] v, float dt)

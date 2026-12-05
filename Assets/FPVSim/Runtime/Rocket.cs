@@ -3,39 +3,57 @@ using UnityEngine;
 namespace FPVSim
 {
     /// <summary>
-    /// Rocket from the quad's camera: flies dead straight (no gravity) and explodes on the first world
+    /// Shot / rocket from the quad's camera (heavy = charged rocket: big blast, breaks barriers; otherwise a quick bolt): flies dead straight (no gravity) and explodes on the first world
     /// surface it meets, or at the end of its range. Sized for the world: tiny for the whoop in your room.
     /// </summary>
     public class Rocket : MonoBehaviour
     {
-        const float Cooldown = 0.35f;
-        static float lastShot = -10f;
         static AudioClip launchClip, boomClip;
         static readonly RaycastHit[] hits = new RaycastHit[8];
+        /// <summary>Charged rockets in the air: any shot or rocket that passes close enough shoots them down.</summary>
+        static readonly System.Collections.Generic.List<Rocket> airborne = new System.Collections.Generic.List<Rocket>();
+        bool gone;
 
         Vector3 vel;
         float life, scale, volume;
         Rigidbody shooter;
+        int shooterId = -1;
+        bool heavy = true;
 
-        public static void Fire(DroneController d, bool room)
+        /// <summary>Your own rocket left the quad (origin, direction, speed): multiplayer combat reports it.</summary>
+        public static event System.Action<Vector3, Vector3, float, bool> Fired;
+        /// <summary>Another player's shot (flying here too) hit your own quad, directly or with its blast: shooter id, heavy.</summary>
+        public static event System.Action<int, bool> HitLocalQuad;
+
+        public static void Fire(DroneController d, bool room, bool heavy)
         {
-            if (Time.time - lastShot < Cooldown) return;
-            lastShot = Time.time;
             float s = room ? 0.12f : 1f;
             var mount = d.CameraMount;
             Vector3 dir = mount.forward;
+            Vector3 at = mount.position + dir * d.Preset.colliderRadius - mount.up * 0.02f * s;
+            // straight along the camera axis, carried along by the quad's own speed in that direction
+            float speed = (heavy ? 28f : 90f) * s + Mathf.Max(0f, Vector3.Dot(d.Body.linearVelocity, dir));
+            Launch(at, dir, speed, s, d.Body, d.settings != null ? d.settings.volume : 0.7f, heavy, -1);
+            Haptics.Pulse(heavy ? 0.3f : 0.12f, heavy ? 0.04f : 0.02f);
+            Fired?.Invoke(at, dir, speed, heavy);
+        }
+
+        /// <summary>A rocket that flies and explodes. shooterId >= 0: another player's shot - if it hits your own quad,
+        /// HitLocalQuad tells the combat layer (the one who is hit decides).</summary>
+        public static void Launch(Vector3 at, Vector3 dir, float speed, float s, Rigidbody ignore, float volume, bool heavy, int shooterId)
+        {
             var go = new GameObject("Rocket");
-            go.transform.SetPositionAndRotation(mount.position + dir * d.Preset.colliderRadius - mount.up * 0.02f * s, Quaternion.LookRotation(dir));
+            go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(dir));
             var r = go.AddComponent<Rocket>();
             r.scale = s;
-            r.shooter = d.Body;
-            r.volume = d.settings != null ? d.settings.volume : 0.7f;
-            // straight along the camera axis, carried along by the quad's own speed in that direction
-            r.vel = dir * (50f * s + Mathf.Max(0f, Vector3.Dot(d.Body.linearVelocity, dir)));
-            r.life = room ? 3f : 4f;
-            r.BuildVisual();
-            Sound(ref launchClip, false, go.transform.position, 0.5f * r.volume, s);
-            Haptics.Pulse(0.3f, 0.04f);
+            r.shooter = ignore;
+            r.volume = volume;
+            r.vel = dir.normalized * speed;
+            r.life = heavy ? (s < 0.5f ? 4.5f : 6f) : 1.6f;
+            r.shooterId = shooterId;
+            r.heavy = heavy;
+            if (heavy) { r.BuildVisual(); airborne.Add(r); } else r.BuildBolt();
+            Sound(ref launchClip, false, at, (heavy ? 0.5f : 0.22f) * volume, s, heavy ? 1f : 1.8f);
         }
 
         void BuildVisual()
@@ -57,6 +75,21 @@ namespace FPVSim
             Prims.SetShadows(gameObject, false, false);
         }
 
+        void BuildBolt()
+        {
+            var glow = MaterialLib.AdditiveColor(new Color(1f, 0.85f, 0.3f, 1f));
+            float s = scale;
+            Prims.Make(PrimitiveType.Sphere, transform, Vector3.zero, new Vector3(0.018f, 0.018f, 0.09f) * s, glow);
+            var trail = gameObject.AddComponent<TrailRenderer>();
+            trail.sharedMaterial = glow;
+            trail.time = 0.08f;
+            trail.widthMultiplier = 0.015f * s;
+            trail.widthCurve = AnimationCurve.Linear(0f, 1f, 1f, 0f);
+            trail.minVertexDistance = 0.05f * s;
+            trail.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            Prims.SetShadows(gameObject, false, false);
+        }
+
         void Update()
         {
             float dt = Time.deltaTime;
@@ -71,28 +104,66 @@ namespace FPVSim
                 if (shooter != null && hits[i].rigidbody == shooter) continue;
                 if (best < 0 || hits[i].distance < hits[best].distance) best = i;
             }
-            if (best >= 0) { Explode(hits[best].point, hits[best].normal); return; }
+            // a rocket in the air on this path is shot down: both go off there (a handful of distance checks, nothing more)
+            for (int i = airborne.Count - 1; i >= 0; i--)
+            {
+                var t = airborne[i];
+                if (t == this || t == null || t.gone) continue;   // your own too: shoot your rocket down on purpose
+                Vector3 tp = t.transform.position;
+                float along = Mathf.Clamp(Vector3.Dot(tp - p, step) / Mathf.Max(dist * dist, 1e-8f), 0f, 1f);
+                float reach = 0.3f * Mathf.Max(scale, t.scale);
+                if (best >= 0 && along * dist > hits[best].distance) continue;   // a wall comes first
+                if ((p + step * along - tp).sqrMagnitude > reach * reach) continue;
+                t.Explode(tp, -t.vel.normalized);
+                Explode(p + step * along, -vel.normalized);
+                return;
+            }
+            if (best >= 0)
+            {
+                if (heavy) hits[best].collider.GetComponent<Barrier>()?.Shatter();   // a charged rocket breaks a barrier
+                Explode(hits[best].point, hits[best].normal);
+                return;
+            }
             transform.position = p + step;
             life -= dt;
-            if (life <= 0f) Explode(transform.position, -vel.normalized);
+            // out of range or out of the arena: just gone, no blast on the horizon
+            Vector3 q = transform.position;
+            if (life <= 0f || new Vector2(q.x, q.z).sqrMagnitude > ArenaRadius * ArenaRadius * scale * scale || q.y > 150f * scale || q.y < -20f * scale) Vanish();
+        }
+
+        const float ArenaRadius = 260f;   // past this (scaled for the room) a shot or rocket has left the playing area
+
+        void OnDestroy() { if (heavy) airborne.Remove(this); }
+
+        void Vanish()
+        {
+            if (gone) return;
+            gone = true;
+            Destroy(gameObject);
         }
 
         void Explode(Vector3 at, Vector3 normal)
         {
-            Explosion.Spawn(at + normal * 0.02f * scale, scale);
-            Sound(ref boomClip, true, at, volume, scale);
-            // debris and anything else loose gets blown away (never the live quad)
-            float radius = 1.2f * scale;
+            if (gone) return;
+            gone = true;
+            Explosion.Spawn(at + normal * 0.02f * scale, heavy ? scale : scale * 0.25f);
+            Sound(ref boomClip, true, at, heavy ? volume : volume * 0.25f, scale, heavy ? 1f : 2.2f);
+            // debris and anything else loose gets blown away (never the live quad); a shot only hits what it touches
+            float radius = (heavy ? 1.2f : 0.3f) * scale;
+            bool hitMe = false;
             foreach (var c in Physics.OverlapSphere(at, radius, Layers.WorldMask, QueryTriggerInteraction.Ignore))
             {
+                if (heavy) c.GetComponent<Barrier>()?.Shatter();
                 var rb = c.attachedRigidbody;
+                if (shooterId >= 0 && rb != null && rb.GetComponent<DroneController>() != null) hitMe = true;   // only your own quad has one
                 if (rb == null || rb.isKinematic || rb.GetComponent<DroneController>() != null) continue;
-                rb.AddExplosionForce(8f * scale + 2f, at, radius, 0.3f, ForceMode.VelocityChange);
+                rb.AddExplosionForce((heavy ? 8f * scale + 2f : 1.5f * scale + 0.5f), at, radius, 0.3f, ForceMode.VelocityChange);
             }
+            if (hitMe) HitLocalQuad?.Invoke(shooterId, heavy);
             Destroy(gameObject);
         }
 
-        static void Sound(ref AudioClip clip, bool boom, Vector3 at, float vol, float scale)
+        static void Sound(ref AudioClip clip, bool boom, Vector3 at, float vol, float scale, float pitch = 1f)
         {
             if (vol <= 0f) return;
             if (clip == null) clip = MakeClip(boom);
@@ -102,10 +173,11 @@ namespace FPVSim
             src.clip = clip;
             src.volume = vol;
             src.spatialBlend = 1f;
+            src.pitch = pitch;
             src.minDistance = 3f * scale;
             src.maxDistance = 400f * scale;
             src.Play();
-            Destroy(go, clip.length + 0.1f);
+            Destroy(go, clip.length / pitch + 0.1f);
         }
 
         // noise burst: low and long for the blast, bright and short for the launch

@@ -9,7 +9,11 @@ namespace FPVSim
     public class Osd : MonoBehaviour
     {
         Canvas canvas;
-        TMP_Text tl, tr, bl, br, center, bottom, top, warn;
+        TMP_Text tl, tr, bl, br, center, bottom, top, warn, board;
+        /// <summary>Multiplayer only: the times list at the left edge (null in single player).</summary>
+        public static System.Func<string> Board;
+        /// <summary>Combat: what to show while your quad is down (respawn countdown); null = the usual text.</summary>
+        public static System.Func<string> Dead;
         public DroneController drone;
         public RaceManager race;
         public InputRouter input;
@@ -42,8 +46,9 @@ namespace FPVSim
             bottom = UiFactory.Label(rt, "", fs - 6, TextAnchor.LowerCenter, w, new Vector2(0.3f, 0), new Vector2(0.7f, 0), new Vector2(0, e), new Vector2(0, 100));
             center = UiFactory.Label(rt, "", fs + 14, TextAnchor.MiddleCenter, new Color(1f, 0.3f, 0.2f), new Vector2(0.1f, 0.3f), new Vector2(0.9f, 0.7f), Vector2.zero, Vector2.zero);
             warn = UiFactory.Label(rt, "", fs, TextAnchor.MiddleCenter, new Color(1f, 0.85f, 0.2f), new Vector2(0.1f, 0.62f), new Vector2(0.9f, 0.8f), Vector2.zero, Vector2.zero);
+            board = UiFactory.Label(rt, "", fs - 10, TextAnchor.UpperLeft, w, new Vector2(0, 0.35f), new Vector2(0.3f, 0.8f), new Vector2(e, 0), new Vector2(0, 0));
             BuildSticks();
-            foreach (var t in new[] { tl, tr, bl, br, center, bottom, top, warn }) UiFactory.Outline(t);
+            foreach (var t in new[] { tl, tr, bl, br, center, bottom, top, warn, board }) UiFactory.Outline(t);
         }
 
         /// <summary>Place the OSD in front of an anchor so that it spans roughly fovDeg horizontally.</summary>
@@ -212,13 +217,14 @@ namespace FPVSim
             tr.text = Mathf.RoundToInt(drone.SpeedKmh) + " km/h";
             bl.text = "ALT " + drone.Altitude.ToString("0.0") + " m";
             br.text = "THR " + Mathf.RoundToInt(fc.ThrottleOut * 100f) + "%";
-            bottom.text = (fc.Mode == FlightMode.Acro ? "ACRO" : "ANGLE") +
+            string weapon = Arsenal.Hud;
+            bottom.text = (weapon.Length > 0 ? weapon + "   " : "") + (fc.Mode == FlightMode.Acro ? "ACRO" : "ANGLE") +
                           (drone.Health.hp < drone.Health.max && !drone.Destroyed ? "   LEBEN " + Mathf.RoundToInt(drone.Health.hp / drone.Health.max * 100f) + "%" : "");
 
             string c = "";
             if (!fc.Armed)
             {
-                c = drone.Destroyed ? "ZERSTÖRT" : fc.ArmBlockReason == "THROTTLE" ? "GAS EINMAL GANZ RUNTER = START" : "";
+                c = drone.Destroyed ? (Dead?.Invoke() ?? "ZERSTÖRT") : fc.ArmBlockReason == "THROTTLE" ? "GAS EINMAL GANZ RUNTER = START" : "";
             }
             else if (fc.TurtleActive) c = "TURTLE";
             else if (drone.Crashed) c = "CRASH";
@@ -231,6 +237,8 @@ namespace FPVSim
             warn.color = wc;
 
             top.text = race != null ? race.HudLine : "";
+            string b = Board != null ? Board() : "";
+            if (board.text != b) board.text = b;
 
             if (tagMode && tagText != null)
             {
@@ -239,6 +247,7 @@ namespace FPVSim
                 if (c.Length > 0) sb.Append("<color=#FF5A4A>").Append(c.Replace("\n", "  ")).Append("</color>\n");
                 if (race != null && race.gates.Count > 0) sb.Append(race.HudLine).Append('\n');
                 sb.Append(Mathf.RoundToInt(drone.SpeedKmh)).Append(" km/h");
+                if (b.Length > 0) sb.Append("\n\n").Append(b);
                 tagText.text = sb.ToString();
             }
         }

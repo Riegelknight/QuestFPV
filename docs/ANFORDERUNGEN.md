@@ -8,7 +8,12 @@ Status: ✅ bestätigt · 🟡 umgesetzt, auf der Brille ungetestet · ❌ offen
 ## 0. Grundregeln
 
 - Vorbild Fluggefühl: originales **Liftoff** (direkt, intuitiv, spaßig).
-- **Offline**, **kein Entwicklermodus**, **boundaryless**. Die Brille bleibt offline.
+- Fluggefühl: Physik wie echt (Motor-Hochlauf, Schub ~ Drehzahl²), aber keine Bild-/Eingabe-Latenz. Regler: Drehtempo, Expo, Direktheit (Rate-Ansprechzeit,
+  Standard 18 ms), Power, **Grip in Kurven** (Rotor-Drag, weniger = mehr Schwung/Drift), **Gas-Ansprache**
+  (Motor-Hochlaufzeit, Standard 18 ms, runter 1,6×), **Gaskurve** (Standard quadratisch = wie echt; bis linear).
+  Gleiche Rates für alle Drohnen (kein Whoop-Aufschlag mehr).
+- **Kein Entwicklermodus**, **boundaryless**. Einzelspieler bleibt komplett offline; Netz nur über „Mehrspieler“
+  (deshalb INTERNET im Manifest, Mikrofon und Telemetrie weiterhin entfernt).
 - Texte **kurz und prägnant, aber nicht zu kurz** (z. B. „Alles zurücksetzen“, „Tor löschen (gegriffen)“).
 - **Neue APK:** Rates, Fluggefühl und Stick-Kalibrierungen auf Standard. Strecken, Tasten-Zuweisungen und alle
   übrigen Einstellungen bleiben.
@@ -21,10 +26,20 @@ Status: ✅ bestätigt · 🟡 umgesetzt, auf der Brille ungetestet · ❌ offen
 
 ## 1. Ansichten & Welten
 
-- Start immer in **Mixed Reality** in **LOS**. Welten: Mixed Reality (Whoop), Stadt, Dschungel, Arena
+- Start immer in **Mixed Reality** in **LOS**. Welten: Mixed Reality (Whoop), Stadt, Dschungel, Arena, Bergtal
   (12× Riese, 5"-Drohne).
+- **Bergtal**: großes Low-Poly-Tal nach dem Vorbild klassischer Zwei-Basen-Täler (Valhalla-artig, eigene Geometrie,
+  keine Originalnamen/-modelle): Felswände mit Schnee, Wasserfall hinter der blauen Basis, Fluss zwischen zwei Hügeln
+  in einen See, Felsüberhang über dem Fluss, zwei Basistürme (rot/blau) mit Startrampe davor, Wrack zwischen zwei
+  Hügeln mit je einem Tunnel Richtung rote / blaue Basis, zwei Außenposten, alte Mauer, Bäume, Felsen.
+  Für Freiflug, Strecken, Combat und Capture the Flag (Flagge auf dem hohen Hügel, Spawns in den Basen/Außenposten).
 - **LOS**, **Leinwand 2D / 3D** (randlos, an der Blickposition; derselbe Knopf noch mal = neu ausrichten),
-  **FPV** (direkt aus der Drohnenkamera, Kopf frei zum Umschauen, Raum bleibt stehen).
+  **FPV** (direkt aus der Drohnenkamera, Raum bleibt stehen). Gegen Motion Sickness wie eine echte FPV-Brille
+  (Einstellungen): Blick fest (Standard; Kopfdrehung dreht das Bild mit, kein Umschauen in der Drohne; aus =
+  frei umschauen), FPV-Bildgröße (Standard 80°, schwarzer Brillenrahmen fest vor den Augen; 110 = voll), eigene
+  Drohne ausblenden. Das OSD sitzt im FPV fest vor den Augen, dreht nie mit der Drohne.
+- Leinwand (2D/3D) nur im Mixed-Reality-Raum; in den virtuellen Welten nur LOS und FPV (Ansicht-Taste wechselt
+  dort LOS <> FPV, Menü zeigt nur diese zwei).
 - **Frei durch die Welt (virtuelle Welten, vor dem Abheben, LOS / Leinwand):** nur rechter Stick (links wird
   gearmt): vor/zurück = fliegen in Blickrichtung (nach oben schauen + vor = steigen), links/rechts = Welt um dich
   drehen. Augen bleiben über dem Boden. Die Drohne bekommt bis zum Abheben kein Pitch/Roll. Rechter Stick drücken = zurück zum Start, neue Welt
@@ -52,7 +67,7 @@ Status: ✅ bestätigt · 🟡 umgesetzt, auf der Brille ungetestet · ❌ offen
 - Eingabe wird **automatisch** erkannt; ein verbundener Bluetooth-Controller wird sofort genutzt.
 - Steuerungsmenü: Quest-Controller · Quest-Neigung · Hand-Tracking · RC-Sender · Bluetooth-Gamepad.
 - **Quest-Controller (fest):** A Neustart · B Ansicht · Menütaste Menü (2 s = Beenden) · Y/X halten Kamera ·
-  rechter Trigger Rakete · linker Trigger Tor setzen/löschen · Grips greifen (rechts im Flug Turtle) ·
+  rechter Trigger Schuss (halten = Rakete) · linker Trigger Tor setzen/löschen · Grips greifen (rechts im Flug Turtle) ·
   rechter Stick drücken Zentrieren.
 - **Tor an der Drohne (im Flug):** Quest linker Trigger bzw. zuweisbare Taste („Tor an Drohne setzen / löschen“,
   Flug-Gruppe, darf eine Bau-Taste teilen). Setzt ein Tor genau um die Drohne, ausgerichtet wie die Kamera; nahe
@@ -126,6 +141,73 @@ Status: ✅ bestätigt · 🟡 umgesetzt, auf der Brille ungetestet · ❌ offen
 - Körperzone: 50 cm um den Kopf, 15 cm um Hände/Controller → keine Voxel. Startbereich bleibt frei.
 - Hände, Controller und Kopf sind Kollisionskörper (nur im Raum), im FPV als Hände sichtbar.
 
-## 8. Veröffentlichung
+## 8. Mehrspieler (2–4 Spieler)
+
+- Direkt per UDP (IPv6/IPv4, Port 47777), kein Relay, kein Server. Host = Sternmitte, leitet weiter.
+- NetworkManager entsteht erst auf der Seite „Mehrspieler“; Zurück ohne Spiel räumt ihn weg.
+- Beitreten: im WLAN automatisch per Broadcast (Port 47778), übers Internet per Adresse (IPv6 + Port,
+  Tastatur oder „Einfügen“). Der Host-Router muss eingehend UDP 47777 erlauben.
+- Eine Sitzung, ein Modus; Moduswechsel beendet die Sitzung. Getrennte Assemblies (FPVSim.Net,
+  FPVSim.Net.Race, FPVSim.Net.Combat), Race kennt Combat nicht und umgekehrt; nur Combat lässt beide
+  Schichten nebeneinander auf einer Sitzung laufen (eigene Nachrichtennummern).
+- Mehrspieler schränkt den Einzelspieler nicht ein: ohne laufendes Spiel existiert kein Netzwerk-Code.
+- **Menü Mehrspieler:** „Rennen hosten“ (nur mit fertiger Strecke), „Combat hosten“ (immer),
+  „Capture the Flag hosten“ (nur in Stadt, Dschungel, Arena), „Spiel beitreten“ (Adresse / WLAN-Liste).
+  Nach dem Hosten Einblendung mit großer Adresse (Menütaste schließt). Im Hauptmenü oben „Mehrspieler läuft“
+  mit Adresse und „Host beenden“.
+- **Rennen:** gehostet wird die offene Strecke in ihrer Welt; im Raum mit Voxeln (ohne Voxel nur die Tore).
+  Beitreten lädt diese Karte (gepackt, Hash-Prüfung) als eigene Arbeitsstrecke; nicht gespeicherte eigene
+  Strecke wird vorher zum Speichern angeboten. Nach dem Verlassen bleibt die Strecke bei allen bestehen.
+  Während des Spiels: kein Bauen, keine andere Strecke/Welt. Eigene Physik und Zeit lokal; andere Drohnen nur
+  sichtbar (12 Hz). Tore, Runden, Bestzeiten zuverlässig; jede Brille führt die Tabelle selbst, keine Prüfung. Bestzeitenliste am
+  Rand (OSD bzw. Infotafel).
+- **Combat** (jeder gegen jeden, Schuss/Rakete und Wand; Vorbild Velocidrone Combat): jede Brille spielt ihr eigenes
+  Spiel, kein Schiedsrichter. Übertragen: Position (25 Hz) und Ereignisse (zuverlässig). Jeder Schuss fliegt auf jeder
+  Brille; wen sie dort trifft, der entscheidet selbst (34 % Schaden), meldet Leben/Abschuss und kommt nach 3 s
+  selbst zurück. Flagge: wer sie berührt, nimmt sie und meldet es (gleichzeitig: kleinere Spielernummer gewinnt);
+  Träger meldet Fallenlassen und Touchdown; Punkt = alle setzen sich selbst auf ihre Basis zurück. Punkte zählt jede
+  Brille aus denselben Meldungen. Der Host schickt nur Karte und aktuellen Stand an Neue.
+  - **Capture the Flag:** in der Welt des Hosts (Stadt, Dschungel, Arena, Bergtal; nicht im echten Raum). Jede Welt hat ein festes
+    Combat-Layout: Flagge in der Mitte (Arena: auf dem Parkdeck), bis zu 4 Basen außen (Rot, Blau, Grün, Gelb),
+    jede Basis ist auch der Spawn ihres Spielers. Flagge berühren = aufnehmen, Punkt nur per **Touchdown**: die Flagge in
+    eine **gegnerische** Basis bringen (der klassische Modus „in die eigene Basis“ ist entfallen).
+    Später: 2-gegen-2-Teams.
+    Abgeschossen: Flagge bleibt schwebend an der Stelle (leichtes Wippen), jeder kann sie aufnehmen; nach 15 s
+    fliegt sie sichtbar zurück in die Mitte. Punkt erzielt: neue Runde – alle Spieler zurück auf ihre Basis, volles Leben.
+    Flaggenträger: für alle sichtbar (Flagge aufrecht über der Drohne, rote Outline + roter Diamant – beides auch
+    durch Wände, aber unter Menü/OSD –, Lichtsäule, „[FLAGGE]“ am Namen), fliegt mit
+    80 % Schub – die Flagge hat spürbar Gewicht, man muss mehr Gas geben; bewusst ohne automatischen Ausgleich (auch nicht im Angle-Modus) – und verliert langsam 1 Leben pro Sekunde (von 100; rechnet er selbst; bei 0: Flagge fällt). Keine Regeneration; Reset jederzeit = nach 3 s volles Leben. Boost-Ringe auf halbem Weg zwischen jeder
+    Basis und der Flagge: durchfliegen = 3 s 160 % Schub + Schub nach vorn (nur lokal, nichts übers Netz).
+    Rand-Liste zeigt das eigene Leben.
+    Flagge, Basen (und spätere Events) gibt es nur während des Spiels. CTF spielt ohne Strecke: Hosten oder
+    Beitreten entfernt die offene Strecke (vorher Warnung mit Speichern / Verwerfen / Abbrechen); nach dem
+    Spiel bleibt die Welt ohne Strecke.
+  - **Combat:** Welt und Strecke des Hosts wie beim Rennen, dazu Raketen; Respawn auf der Startplattform.
+  - **Respawn (Combat und CTF):** nach dem Zerstören 3 s Wartezeit (Countdown im OSD), dann zurück. Reset ist jederzeit
+    möglich: die Drohne geht sofort kaputt (zählt als Tod, kein Abschuss für andere), danach dieselben 3 s.
+    Fertige Strecke: Zeiten und Bestzeitenliste zählen; unfertige oder keine Strecke: nur Abschüsse.
+  - **Zwei Waffen auf zwei Tasten** (kein Wechseln):
+    - **Schuss / Rakete** (Schießen-Taste; auch im Einzelspieler): loslassen feuert. Kurz = schneller Schuss
+      (90 m/s, 30 Schaden = 3–4 Treffer, 0,18 s Pause). 2 s halten = aufgeladen (Vibration, OSD „RAKETE!“) = Rakete
+      (deutlich langsamer, 28 m/s, aber ein Treffer zerstört, große Explosion, 0,6 s Pause). Raketen in der Luft
+      lassen sich mit Schüssen oder Raketen abschießen, auch die eigenen (nur Abstandsprüfung, kostet nichts).
+      Am Ende der Reichweite oder außerhalb der Arena (260 m um die Mitte) verschwinden Schüsse und Raketen still,
+      statt am Horizont zu explodieren. Nur die aufgeladene Rakete zerstört eine Wand (auf jeder Brille
+      gleich, weil jede Rakete überall fliegt). Ladebalken unten im OSD.
+    - **Wand** (nur in Combat; Quest: linker Trigger, da im Mehrspieler nicht gebaut wird; RC/Gamepad: „Wand
+      (halten)“ zuweisbar; Tastatur Q): Neon-Gitter im 16:9-Format (wie ein Bildschirm), für alle gleich (sanftes Cyan); solange gehalten, fliegt es vom Abschusspunkt gerade weiter (immer etwas schneller als die eigene
+      Drohne, man kann frei wegdrehen) und spreizt sich wie eine Schrotladung auf (bis 5 m hoch); loslassen = es
+      härtet zur festen Wand (ruhiges Blaugrau, matt, leuchtender Rahmen – erkennbar kein
+      Teil der Map, aber angenehm fürs Auge; neutral: egal wer sie gesetzt hat, jeder kann jede zerstören, auch die
+      eigenen; hält Schüsse ab, Eingänge zubauen, nach einem
+      180er vor dem Verfolger platzieren – Aufprall wie Boden). Alle sehen schon das fliegende Gitter und können eine
+      Rakete aufladen. Zu lange gehalten (2,2 s): das Gitter löst sich in der Entfernung sichtbar auf, kein Cooldown.
+      Balance-Werte (Tempo, Wachstum, Flugzeit) stehen gesammelt oben in Barrier. Jeder Punkt im CTF
+      (Touchdown) räumt alle Wände aller Spieler weg. Beliebig viele (Basis ausbauen); nach jedem Setzen 1 s Cooldown; Obergrenze 25 pro Spieler (dann
+      verschwindet die älteste), damit die Brille nicht ins Ruckeln kommt. Jede Wand hat eine Nummer des Besitzers. Auf allen
+      Brillen gleich (Start, Setzen, Entfernen werden gemeldet).
+  - Später: weitere Waffen und Gadgets, Power-ups, Events.
+
+## 9. Veröffentlichung
 
 - Kostenlos auf GitHub, README knapp auf Englisch, GPL-3.0. Diese Datei ist intern.

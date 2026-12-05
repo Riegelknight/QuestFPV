@@ -51,7 +51,12 @@ namespace FPVSim
         public bool DeletePressed { get; private set; }
         /// <summary>Edge of the assigned "gate" control: a gate around the quad, or delete the one it is at.</summary>
         public bool GatePressed { get; private set; }
-        bool prevViewHigh, prevShootHigh, prevDeleteHigh, prevGateHigh;
+        bool prevViewHigh, prevShootHigh, prevDeleteHigh, prevGateHigh, prevWeaponHigh;
+        /// <summary>The assigned shoot control is held right now.</summary>
+        public bool ShootHeld => prevShootHigh;
+        /// <summary>Edge of the assigned "weapon" control (the barrier).</summary>
+        public bool WeaponPressed { get; private set; }
+        public bool WeaponHeld => prevWeaponHigh;
 
         public static bool Edge(InputDevice d, RcAxisMap m, ref bool prevHigh)
         {
@@ -149,7 +154,9 @@ namespace FPVSim
 
         public static float ReadMapped(InputDevice d, RcAxisMap m, bool bipolar)
         {
-            if (d == null || !m.IsSet) return 0f;
+            if (!m.IsSet) return 0f;
+            d = DeviceOf(d, m);
+            if (d == null) return 0f;
             var c = d.TryGetChildControl(m.controlPath) as AxisControl;   // the generic overload THROWS on a type mismatch
             if (c == null) return 0f;
             float raw = c.ReadValue();
@@ -169,6 +176,24 @@ namespace FPVSim
             return v;
         }
 
+        static readonly Dictionary<string, InputDevice> byProduct = new Dictionary<string, InputDevice>();
+        static float byProductAt = -10f;
+
+        /// <summary>The device a binding was made on (another sub-device of the same controller, or another controller).</summary>
+        static InputDevice DeviceOf(InputDevice d, RcAxisMap m)
+        {
+            if (string.IsNullOrEmpty(m.device) || (d != null && d.description.product == m.device)) return d;
+            if (Time.unscaledTime - byProductAt > 1f || (byProduct.TryGetValue(m.device, out var c) && (c == null || !c.added)))
+            {
+                byProductAt = Time.unscaledTime;
+                byProduct.Clear();
+                foreach (var x in InputSystem.devices)
+                    if ((x is Joystick || x is Gamepad) && !string.IsNullOrEmpty(x.description.product) && !byProduct.ContainsKey(x.description.product))
+                        byProduct[x.description.product] = x;
+            }
+            return byProduct.TryGetValue(m.device, out var dev) ? dev : d;
+        }
+
         public RcCommand Read(float dt)
         {
             var d = Device ?? FindDevice();
@@ -184,7 +209,7 @@ namespace FPVSim
             if (c.mode.IsSet)
             {
                 bool hi = ReadMapped(d, c.mode, false) > 0.5f;
-                if (d.TryGetChildControl(c.mode.controlPath) is ButtonControl) { if (hi && !modeLatch) s.angleMode = !s.angleMode; }
+                if (DeviceOf(d, c.mode)?.TryGetChildControl(c.mode.controlPath) is ButtonControl) { if (hi && !modeLatch) s.angleMode = !s.angleMode; }
                 else if (hi != modeLatch) s.angleMode = hi;
                 modeLatch = hi;
             }
@@ -198,6 +223,7 @@ namespace FPVSim
             else ResetPressed = DefaultEdge(d, "reset", ref prevResetHigh);
             ViewPressed = Edge(d, c.view, ref prevViewHigh);
             ShootPressed = Edge(d, c.shoot, ref prevShootHigh);
+            WeaponPressed = Edge(d, c.weapon, ref prevWeaponHigh);
             DeletePressed = c.delete.IsSet ? Edge(d, c.delete, ref prevDeleteHigh) : ResetPressed;   // default: same button as reset
             GatePressed = Edge(d, c.gate, ref prevGateHigh);
             float up = c.camUp.IsSet ? ReadMapped(d, c.camUp, false) : 0f;
@@ -303,10 +329,11 @@ namespace FPVSim
     }
 
     // ------------------------------------------------------------------------------------------
-    /// <summary>Editor tests: W/S throttle, X zero, arrows pitch/roll, A/D yaw, Tab angle, R reset.</summary>
+    /// <summary>Editor tests: W/S throttle, X zero, arrows pitch/roll, A/D yaw, Tab angle, R reset.
+    /// Starts at half throttle like a sprung stick in its centre: arming needs X (throttle to zero) first.</summary>
     public class KeyboardInput : IPilotInput
     {
-        float throttle;
+        float throttle = 0.5f;
         bool angle = true;
         public string Name => "Tastatur";
         public bool Available => Keyboard.current != null;
@@ -436,6 +463,8 @@ namespace FPVSim
         /// <summary>+1 Y held, -1 X held.</summary>
         public static float CamTilt { get; private set; }
         static bool lTrigHigh, rTrigHigh;
+        public static bool RTriggerHeld => rTrigHigh;
+        public static bool LTriggerHeld => lTrigHigh;
         /// <summary>0..1 while the menu button is held towards "quit".</summary>
         public static float QuitProgress { get; private set; }
         static float bHold, menuHold;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using FPVSim.Core;
+using FPVSim.Net;
 using UnityEngine;
 using TMPro;
 using UnityEngine.InputSystem;
@@ -174,7 +175,8 @@ namespace FPVSim
             navCol = c;
         }
 
-        void Title(string t) { title.text = t; }
+        /// <summary>Page heading; the main page uses the small section size (it is a list of sections, not a page).</summary>
+        void Title(string t, int size = 44) { title.text = t; title.fontSize = size; }
 
         void Info(Func<string> f, int lines = 1, int size = 28, Color? col = null)
         {
@@ -247,7 +249,18 @@ namespace FPVSim
         void PageMain()
         {
             var v = game.view;
-            Title("Umgebung");
+            var mp = NetworkManager.Instance;
+            mpShownInSession = mp != null && mp.Session != null;
+            if (mp != null && mp.Session != null)   // a game is running: say so where you can't miss it
+            {
+                Title("Mehrspieler läuft");
+                Info(() => mp.Session == null ? "Beendet" : (mp.Session.IsHost ? "Du hostest " : mp.Waiting ? "Verbinde ... " : "Du spielst mit · ") +
+                                                           NetConst.ModeName(mp.Session.Mode) + " · " + mp.Session.Status +
+                                                           (mp.Session.IsHost ? "\n" + AddressText(mp) : ""), 3, 30, UiFactory.Accent);
+                Buttons((mp.Session.IsHost ? "Host beenden" : "Spiel verlassen", () => { mp.Shutdown(); Refresh(); }));   // the rest: "Mehrspieler" below
+                Info(() => "Umgebung", 1, 24, UiFactory.Accent);
+            }
+            else Title("Umgebung", 24);
             var worlds = new (string, Action)[WorldBuilder.Ids.Length];
             for (int i = 0; i < worlds.Length; i++)
             {
@@ -257,14 +270,204 @@ namespace FPVSim
             }
             Buttons(worlds);
             Info(() => "Ansicht", 1, 24, UiFactory.Accent);
-            Buttons(ViewButton("LOS", ViewKind.Los, false), ViewButton("Leinwand 2D", ViewKind.Screen, false),
-                    ViewButton("Leinwand 3D", ViewKind.Screen, true), ViewButton("FPV", ViewKind.Fpv, false));
+            if (v.IsRoom)
+                Buttons(ViewButton("LOS", ViewKind.Los, false), ViewButton("Leinwand 2D", ViewKind.Screen, false),
+                        ViewButton("Leinwand 3D", ViewKind.Screen, true), ViewButton("FPV", ViewKind.Fpv, false));
+            else Buttons(ViewButton("LOS", ViewKind.Los, false), ViewButton("FPV", ViewKind.Fpv, false));   // screen: mixed reality only
             Info(() => "Strecken   ·   " + game.race.MenuStatus, 1, 24, UiFactory.Accent);
             GatedButtons((() => game.race.HasTrack, "Strecke speichern", SaveCurrent),
                          (() => true, "Strecke laden", () => { selected = null; Show(PageLoad); }),
                          (() => game.race.Track != null, "Zurücksetzen", () => Show(PageReset)));
             y += 6;
-            Buttons(("Steuerung", () => { inspect = null; Show(PageInput); }), ("Fluggefühl", () => Show(PageFeel)), ("Einstellungen", () => Show(PageSettings)));
+            Buttons(("Steuerung", () => { inspect = null; Show(PageInput); }), ("Fluggefühl", () => Show(PageFeel)), ("Einstellungen", () => Show(PageSettings)),
+                    ("Mehrspieler", OpenMultiplayer));
+        }
+
+        // ---------------------------------------------------------------- multiplayer
+        // The network part only exists from here on: opening this page creates it, leaving it without a game removes it.
+        bool mpShownInSession;
+        string addrDraft = "";
+
+        void OpenMultiplayer()
+        {
+            var nm = NetworkManager.Ensure(game);
+            if (nm.Session == null) nm.StartListening();
+            Show(PageMultiplayer);
+        }
+
+        void PageMultiplayer()
+        {
+            var nm = NetworkManager.Instance;
+            if (nm == null) { Show(PageMain); return; }
+            Title("Mehrspieler");
+            bool inSession = nm.Session != null;
+            mpShownInSession = inSession;
+            if (!inSession)
+            {
+                Info(() => nm.Note.Length > 0 ? nm.Note : "Gespielt wird deine offene Welt mit ihrer Strecke.", 1, 24);
+                Gated(() => game.race.Finished, "Rennen hosten", () => HostNow(nm, NetMode.Race));
+                Buttons(("Combat hosten", () => HostNow(nm, NetMode.CombatRace)));
+                Gated(() => CtfWorld, "Capture the Flag hosten", () => { if (game.race.HasTrack) Show(PageCtfWarn); else HostNow(nm, NetMode.Combat); });
+                Info(() => (game.race.Finished ? "" : "Rennen: erst eine Strecke fertig bauen oder laden.  ") +
+                           (CtfWorld ? "" : "Capture the Flag: Stadt, Dschungel oder Arena wählen."), 1, 22);
+                Buttons(("Spiel beitreten", () => Show(PageAddress)));
+                Info(() => "Im WLAN gefunden", 1, 24, UiFactory.Accent);
+                for (int i = 0; i < 3; i++)
+                {
+                    int k = i;
+                    SlotButton(() => FoundLabel(nm, k), () => k < nm.Found.Count, () => { var g = nm.Found[k]; JoinGuarded(g.endPoint); });
+                }
+            }
+            else
+            {
+                if (nm.Session.IsHost)
+                {
+                    Info(() => "Du hostest · " + nm.Session.Status, 1, 30, UiFactory.Accent);
+                    Info(() => AddressText(nm), 2, 34, UiFactory.Accent);
+                    Info(() => "Mitspieler tippen diese Adresse ein (Internet: der Router muss UDP " + NetConst.Port + " durchlassen).", 1, 22);
+                }
+                else Info(() => nm.Waiting ? "Verbinde mit dem Host ..." : "Du bist Mitspieler", 1, 30, UiFactory.Accent);
+                Info(() => string.Join("\n", nm.Lines()), 5, 24);
+                if (nm.Session.IsHost)
+                    Buttons(("Adresse kopieren", () => { try { GUIUtility.systemCopyBuffer = FirstAddress(nm); game.race.Flash("Adresse kopiert"); } catch (Exception) { } }),
+                            ("Host beenden", () => { nm.Leave("Host beendet"); nm.StartListening(); Refresh(); }));
+                else Buttons(("Spiel verlassen", () => { nm.Leave("Verlassen"); nm.StartListening(); Refresh(); }));
+            }
+            Action back = () =>
+            {
+                if (NetworkManager.Instance != null && NetworkManager.Instance.Session == null) NetworkManager.Instance.Shutdown();   // single player again, no network
+                Show(PageMain);
+            };
+            Buttons(("< Zurück", back));
+            backAction = back;
+        }
+
+        /// <summary>Capture the flag needs a world with a combat layout (the virtual worlds, not your room).</summary>
+        bool CtfWorld => game.view.World != "room";
+
+        /// <summary>Capture the flag plays without a track: the open one goes, so say so first.</summary>
+        void PageCtfWarn()
+        {
+            var nm = NetworkManager.Instance;
+            if (nm == null) { Show(PageMain); return; }
+            Title("Strecke geht verloren");
+            bool saved = game.race.Saved && !Unsaved;
+            Info(() => "Capture the Flag spielt ohne Strecke: die offene Strecke wird entfernt." +
+                       (saved ? "\nGespeichert als „" + game.race.Track.name + "“ – sie bleibt in der Liste." : ""), 2, 26, UiFactory.Accent);
+            if (!saved)
+                Buttons(("Speichern und hosten", () => { game.race.OnPilotReset(); OpenNameTrack(() => HostNow(nm, NetMode.Combat), PageCtfWarn); }),
+                        ("Verwerfen und hosten", () => HostNow(nm, NetMode.Combat)));
+            else Buttons(("Hosten", () => HostNow(nm, NetMode.Combat)));
+            Buttons(("Abbrechen", () => Show(PageMultiplayer)));
+            backAction = () => Show(PageMultiplayer);
+        }
+
+        void HostNow(NetworkManager nm, NetMode mode)
+        {
+            nm.Host(mode);
+            if (nm.Session != null) Show(PageHosted); else Refresh();
+        }
+
+        /// <summary>Right after hosting: your address, big. The menu button (or "Schließen") closes it and you fly.</summary>
+        void PageHosted()
+        {
+            var nm = NetworkManager.Instance;
+            if (nm == null || nm.Session == null) { Show(PageMultiplayer); return; }
+            Title("Spiel läuft · " + NetConst.ModeName(nm.Session.Mode));
+            Info(() => "Deine Adresse für die Mitspieler:", 1, 28);
+            Info(() => AddressText(nm), 2, 40, UiFactory.Accent);
+            Info(() => nm.Session != null ? nm.Session.Status : "Beendet", 1, 26);
+            Info(() => "Internet: der Router muss UDP " + NetConst.Port + " durchlassen.  Menütaste schließt.", 1, 22);
+            Buttons(("Schließen", () => SetOpen(false)), ("Adresse kopieren", () => { try { GUIUtility.systemCopyBuffer = FirstAddress(nm); game.race.Flash("Adresse kopiert"); } catch (Exception) { } }),
+                    ("Host beenden", () => { nm.Leave("Host beendet"); nm.StartListening(); Show(PageMultiplayer); }));
+            backAction = () => Show(PageMultiplayer);
+        }
+
+        static string FoundLabel(NetworkManager nm, int k)
+        {
+            if (k >= nm.Found.Count) return k == 0 ? "(suche ...)" : "–";
+            var g = nm.Found[k];
+            return g.name + "  ·  " + NetConst.ModeName(g.mode) + "  ·  " + g.players + "/" + NetConst.MaxPlayers;
+        }
+
+        // the interface list is not free to read: refresh it every 2 s, not with every text update
+        static List<string> addrCache = new List<string>();
+        static float addrAt = -10f;
+
+        static List<string> Addresses(NetworkManager nm)
+        {
+            if (Time.unscaledTime - addrAt > 2f)
+            {
+                addrAt = Time.unscaledTime;
+                addrCache = NetAddress.Local(nm.Session != null ? nm.Session.Port : NetConst.Port);
+            }
+            return addrCache;
+        }
+
+        /// <summary>Internet (IPv6) first, LAN (IPv4) second; what is copied is the internet one if there is one.</summary>
+        static string FirstAddress(NetworkManager nm)
+        {
+            var all = Addresses(nm);
+            return all.Count > 0 ? all[0] : "keine Netzwerkverbindung";
+        }
+
+        static string AddressText(NetworkManager nm)
+        {
+            string v6 = null, v4 = null;
+            foreach (var a in Addresses(nm))
+            {
+                if (a.StartsWith("[")) { if (v6 == null) v6 = a; }
+                else if (v4 == null) v4 = a;
+            }
+            if (v6 == null && v4 == null) return "Deine Adresse:  keine Netzwerkverbindung";
+            return "Internet:  " + (v6 ?? "keine IPv6") + "\nWLAN:  " + (v4 ?? "–");
+        }
+
+        /// <summary>A full-width button whose text and availability follow the given functions.</summary>
+        void SlotButton(Func<string> label, Func<bool> on, Action act)
+        {
+            var row = new NavRow();
+            var b = UiFactory.Button(content, label(), new Rect(Pad, y, W - 2 * Pad, RowH - 8), () => { if (on()) act(); }, 26);
+            row.b.Add(b);
+            rows.Add(row);
+            y += RowH;
+            b.disabled = !on(); b.Refresh();
+            dynActs.Add(() =>
+            {
+                string t = label();
+                if (b.label != null && b.label.text != t) b.label.text = t;
+                bool ok = on();
+                if (b.disabled == ok) { b.disabled = !ok; b.Refresh(); }
+            });
+        }
+
+        void PageAddress()
+        {
+            Title("Host-Adresse");
+            Info(() => "Adresse:  " + addrDraft + "_" + (addrDraft.Length > 0 && !NetAddress.TryParse(addrDraft, out _) ? "   (unvollständig)" : ""), 1, 28, UiFactory.Accent);
+            AddrRow("0123456789");
+            AddrRow("abcdef:.[]");
+            Buttons(("Einfügen", () => { try { addrDraft = (GUIUtility.systemCopyBuffer ?? "").Trim(); } catch (Exception) { } }),
+                    ("Weg", () => { if (addrDraft.Length > 0) addrDraft = addrDraft.Substring(0, addrDraft.Length - 1); }),
+                    ("Leeren", () => addrDraft = ""));
+            Gated(() => NetAddress.TryParse(addrDraft, out _), "Beitreten", () => { if (NetAddress.TryParse(addrDraft, out var ep)) JoinGuarded(ep); });
+            Back(PageMultiplayer);
+        }
+
+        void AddrRow(string keys)
+        {
+            var items = new (string, Action)[keys.Length];
+            for (int i = 0; i < keys.Length; i++) { char c = keys[i]; items[i] = (c.ToString(), () => { if (addrDraft.Length < 60) addrDraft += c; }); }
+            Buttons(items);
+        }
+
+        /// <summary>The host's track replaces your working track: an unsaved one is offered for saving first.</summary>
+        void JoinGuarded(System.Net.IPEndPoint ep)
+        {
+            Action go = () => NetworkManager.Ensure(game).Join(ep);
+            if (Unsaved) { askBack = PageMultiplayer; pendingLoad = go; Show(PageAskSave); return; }
+            go();
+            Show(PageMultiplayer);
         }
 
         /// <summary>A row of buttons, each greyed out while its condition is false (the layout never changes).</summary>
@@ -388,6 +591,7 @@ namespace FPVSim
 
         void Choose(Action act)
         {
+            if (NetworkManager.LocksBuilding) { game.race.Flash("Im Mehrspieler gesperrt – erst das Spiel verlassen"); return; }
             if (Unsaved) { askBack = currentPage; pendingLoad = act; Show(PageAskSave); return; }
             act();
             SetOpen(false);
@@ -460,6 +664,11 @@ namespace FPVSim
             Stepper("Leinwand-Sichtfeld", () => S.screenFov.ToString("0") + "°",
                 () => { S.screenFov = Step(S.screenFov, -5, 60, 150); game.view.UpdateFpvCamFov(); game.view.ApplyOsdPlacement(); },
                 () => { S.screenFov = Step(S.screenFov, 5, 60, 150); game.view.UpdateFpvCamFov(); game.view.ApplyOsdPlacement(); });
+            Toggle("FPV: Blick fest (wie Brille)", () => S.fpvLookFixed, v => S.fpvLookFixed = v);
+            Stepper("FPV-Bildgröße", () => S.fpvView >= 109f ? "voll" : S.fpvView.ToString("0") + "°",
+                () => { S.fpvView = Step(S.fpvView, -5, 40, 110); if (game.view.View == ViewKind.Fpv) game.view.RefreshSky(); },
+                () => { S.fpvView = Step(S.fpvView, 5, 40, 110); if (game.view.View == ViewKind.Fpv) game.view.RefreshSky(); });
+            Toggle("FPV: eigene Drohne ausblenden", () => S.fpvHideQuad, v => { S.fpvHideQuad = v; if (game.view.View == ViewKind.Fpv) game.view.RefreshSky(); });
             Toggle("Ghost der Bestrunde", () => S.ghost, v => { S.ghost = v; game.race.OnQuadChanged(); });
             Stepper("Robustheit", () => S.crashToughness.ToString("0.0") + "x  (~" +
                         Mathf.RoundToInt(CrashModel.BreakSpeed(game.drone.Preset.id, S.crashToughness) * 3.6f) + " km/h)",
@@ -749,7 +958,7 @@ namespace FPVSim
             (string id, string label)[] items =
             {
                 ("reset", "Neustart"), ("menu", "Menü"), ("view", "Ansicht"), ("camUp", "Kamera hoch"), ("camDown", "Kamera runter"),
-                ("shoot", "Rakete"), ("mode", "Acro / Angle"), ("turtle", "Turtle"), ("delete", "Tor löschen (gegriffen)"),
+                ("shoot", "Schießen"), ("weapon", "Wand (halten)"), ("mode", "Acro / Angle"), ("turtle", "Turtle"), ("delete", "Tor löschen (gegriffen)"),
                 ("gate", "Tor an Drohne setzen / löschen")
             };
             foreach (var it in items)
@@ -864,6 +1073,12 @@ namespace FPVSim
                 () => Tune(ref S.responseMs, -5f, 10f, 80f), () => Tune(ref S.responseMs, 5f, 10f, 80f));
             Stepper("Power", () => Mathf.RoundToInt(S.thrustScale * 100) + "%",
                 () => Tune(ref S.thrustScale, -0.05f, 0.5f, 2f), () => Tune(ref S.thrustScale, 0.05f, 0.5f, 2f));
+            Stepper("Grip in Kurven", () => Mathf.RoundToInt(S.gripScale * 100) + "%  (weniger = mehr Schwung)",
+                () => Tune(ref S.gripScale, -0.1f, 0f, 2f), () => Tune(ref S.gripScale, 0.1f, 0f, 2f));
+            Stepper("Gas-Ansprache", () => Mathf.RoundToInt(S.motorLagMs) + " ms",
+                () => Tune(ref S.motorLagMs, -5f, 5f, 60f), () => Tune(ref S.motorLagMs, 5f, 5f, 60f));
+            Stepper("Gaskurve", () => S.thrustLinear <= 0.001f ? "quadratisch" : S.thrustLinear >= 0.999f ? "linear" : Mathf.RoundToInt(S.thrustLinear * 100) + "% linear",
+                () => Tune(ref S.thrustLinear, -0.25f, 0f, 1f), () => Tune(ref S.thrustLinear, 0.25f, 0f, 1f));
             Cycle("Drohne (Welten)", () => QuadPreset.ById(S.quadVr).displayName, () => { CycleQuad(ref S.quadVr, -1); game.ReloadQuad(); }, () => { CycleQuad(ref S.quadVr, 1); game.ReloadQuad(); });
             Cycle("Drohne (Mixed Reality)", () => QuadPreset.ById(S.quadMr).displayName, () => { CycleQuad(ref S.quadMr, -1); game.ReloadQuad(); }, () => { CycleQuad(ref S.quadMr, 1); game.ReloadQuad(); });
             Cycle("Modell 5 Zoll", () => DroneModels.Name(false, S.model5), () => SetModel(false, -1), () => SetModel(false, 1));
@@ -937,6 +1152,8 @@ namespace FPVSim
 
             // no Read() here: it would toggle the angle state behind the pilot's back
             if (wantLive) liveCmd = game.input.Current;
+            // multiplayer page: a game started or ended - rebuild the page for it
+            if ((currentPage == (Action)PageMultiplayer || currentPage == (Action)PageMain) && (NetworkManager.Instance != null && NetworkManager.Instance.Session != null) != mpShownInSession) Refresh();
             // every change rebuilds the canvas mesh: throttle live widgets to 30 Hz, texts to 10 Hz
             uiAccum += Time.unscaledDeltaTime;
             textAccum += Time.unscaledDeltaTime;

@@ -19,6 +19,11 @@ namespace FPVSim.EditorTools
             "<uses-feature android:name=\"android.hardware.usb.host\" android:required=\"false\" />",
             "<uses-permission android:name=\"com.oculus.permission.HAND_TRACKING\" />",
             "<uses-feature android:name=\"oculus.software.handtracking\" android:required=\"false\" />",
+            // multiplayer (only used once "Mehrspieler" is opened): UDP between the headsets, LAN discovery
+            "<uses-permission android:name=\"android.permission.INTERNET\" />",
+            "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\" />",
+            "<uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\" />",
+            "<uses-permission android:name=\"android.permission.CHANGE_WIFI_MULTICAST_STATE\" />",
         };
 
         // Inside <application>. The black splash is what QuestSaber pins explicitly: Meta's
@@ -83,20 +88,20 @@ namespace FPVSim.EditorTools
                 }
             }
 
-            // fully offline (like Beat Saber): no INTERNET permission, not even from a plugin AAR
-            xml = xml.Replace("<uses-permission android:name=\"android.permission.INTERNET\" />", "");
+            // INTERNET stays (multiplayer between the headsets); telemetry and microphone still go
             File.WriteAllText(manifest, xml);
             StripInternetFromLauncher(path);
         }
 
-        // Offline like QuestSaber: no INTERNET, no telemetry GUID, no microphone from Meta's voice libs.
+        // No telemetry GUID, no microphone from Meta's voice libs. (INTERNET is kept since multiplayer: the app itself
+        // only opens a network socket once "Mehrspieler" is used.)
         // Library manifests can't remove what other libraries add, so the markers go into the launcher.
         static void StripInternetFromLauncher(string libPath)
         {
             string launcher = Path.Combine(libPath, "..", "launcher", "src", "main", "AndroidManifest.xml");
             if (!File.Exists(launcher)) return;
             string xml = File.ReadAllText(launcher);
-            if (xml.Contains("android.permission.INTERNET")) return;
+            if (xml.Contains("android.permission.RECORD_AUDIO")) return;
             int m = xml.IndexOf("<manifest", System.StringComparison.Ordinal);
             if (m < 0) return;
             if (!xml.Contains("xmlns:tools"))
@@ -110,10 +115,9 @@ namespace FPVSim.EditorTools
             else
                 xml = xml.Insert(end + 1, "\n    " + guid);
             xml = xml.Insert(app,
-                "<uses-permission android:name=\"android.permission.INTERNET\" tools:node=\"remove\" />\n  " +
                 "<uses-permission android:name=\"android.permission.RECORD_AUDIO\" tools:node=\"remove\" />\n  ");
             File.WriteAllText(launcher, xml);
-            Debug.Log("[FPV] Offline: INTERNET, Mikrofon und Telemetrie entfernt");
+            Debug.Log("[FPV] Mikrofon und Telemetrie entfernt");
         }
     }
 }

@@ -10,7 +10,7 @@ namespace FPVSim
     /// </summary>
     public static class MaterialLib
     {
-        static Material lit, unlit, transparent, mrSurface, uiOverlay, grid, skybox, additive, stereoScreen, blueprint;
+        static Material lit, unlit, transparent, mrSurface, uiOverlay, grid, skybox, additive, stereoScreen, blueprint, xray;
         static readonly Dictionary<string, Material> cache = new Dictionary<string, Material>();
 
         static Material Load(ref Material slot, string name, string fallbackShader)
@@ -35,6 +35,8 @@ namespace FPVSim
         public static Material Additive => Load(ref additive, "Additive", "FPV/UnlitAdditive");
         public static Material MRSurface => Load(ref mrSurface, "MRSurface", "FPV/MRSurface");
         public static Material UIOverlay => Load(ref uiOverlay, "UIOverlay", "FPV/UIOverlay");
+        /// <summary>Red highlight that shows through walls (fill behind walls, outline in the open).</summary>
+        public static Material XRay => Load(ref xray, "XRay", "FPV/XRayOutline");
         public static Material Grid => Load(ref grid, "Grid", "FPV/Grid");
         public static Material Blueprint => Load(ref blueprint, "Blueprint", "FPV/Blueprint");
         static Material vaporSky;
@@ -118,6 +120,7 @@ namespace FPVSim
         public const int World = 0;
         public const int FpvOnly = 1;   // seen through the quad's camera only (screen feed, FPV): virtual room, screen OSD
         public const int UI = 5;        // headset only: menus, hands, controllers, passthrough occluders
+        public const int OwnQuad = 6;   // your own quad's model: left out of FPV when "Drohne ausblenden" is on
         public const int WorldMask = ~((1 << UI) | (1 << FpvOnly));
     }
 

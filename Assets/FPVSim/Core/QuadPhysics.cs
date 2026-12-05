@@ -15,7 +15,9 @@ namespace FPVSim.Core
     {
         public QuadPreset preset;
         /// <summary>Feel knobs: 1 = preset values.</summary>
-        public float thrustScale = 1f, dragScale = 1f;
+        public float thrustScale = 1f, dragScale = 1f, gripScale = 1f;
+        /// <summary>Motor spin-up time (s); &lt;= 0: the preset's own (2.5x its time constant). Spin-down 1.6x longer.</summary>
+        public float motorLag = -1f;
         /// <summary>Response time of the rotation (s). Lower = more direct.</summary>
         public float response = 0.025f;
         public readonly float[] rpm = new float[4];     // for sound / prop animation only
@@ -34,7 +36,9 @@ namespace FPVSim.Core
         }
 
         /// <summary>Max total thrust (N) with the current power setting.</summary>
-        public float MaxThrust => preset.maxThrustPerMotor * 4f * thrustScale;
+        public float MaxThrust => preset.maxThrustPerMotor * 4f * thrustScale * boost;
+        /// <summary>Game effects on the motors (1 = none): carrying the flag slows, a boost gate speeds up.</summary>
+        public float boost = 1f;
 
         /// <param name="fc">pilot command (setpoint + thrust)</param>
         /// <param name="velBody">linear velocity, body frame</param>
@@ -61,7 +65,8 @@ namespace FPVSim.Core
 
             // ---- thrust ----
             float want = fc.ThrustCmd;
-            float tau = want > Thrust ? p.motorTimeConstant * 2.5f : p.motorTimeConstant * 4f;
+            float up = motorLag > 0f ? motorLag : p.motorTimeConstant * 2.5f;
+            float tau = want > Thrust ? up : up * 1.6f;
             Thrust += (want - Thrust) * (1f - Mathf.Exp(-dt / Mathf.Max(tau, 0.005f)));
             float rpmNow = Mathf.Sqrt(Mathf.Max(Thrust, 0f)) * p.maxRpm;
             for (int i = 0; i < 4; i++) rpm[i] = rpmNow;
@@ -80,7 +85,7 @@ namespace FPVSim.Core
                 -p.quadDrag.x * v.x * Mathf.Abs(v.x),
                 -p.quadDrag.y * v.y * Mathf.Abs(v.y),
                 -p.quadDrag.z * v.z * Mathf.Abs(v.z)) - v * p.linearDrag;
-            drag += new Vector3(-v.x, 0f, -v.z) * (p.rotorDrag * T);   // rotor drag: grip in turns
+            drag += new Vector3(-v.x, 0f, -v.z) * (p.rotorDrag * gripScale * T);   // rotor drag: grip in turns
             F += drag * dragScale;
             return F;
         }

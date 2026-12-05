@@ -11,7 +11,7 @@ namespace FPVSim
     public static class WorldBuilder
     {
         /// <summary>World ids in menu order.</summary>
-        public static readonly string[] Ids = { "room", "city", "jungle", "arena" };
+        public static readonly string[] Ids = { "room", "city", "jungle", "arena", "valley" };
 
         public static string Name(string id)
         {
@@ -20,6 +20,7 @@ namespace FPVSim
                 case "room": return "Mixed Reality";
                 case "city": return "Stadt";
                 case "jungle": return "Dschungel";
+                case "valley": return "Bergtal";
                 default: return "Arena";
             }
         }

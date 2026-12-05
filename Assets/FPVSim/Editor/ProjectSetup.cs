@@ -412,6 +412,7 @@ namespace FPVSim.EditorTools
             MakeMat("Additive", "FPV/UnlitAdditive");
             MakeMat("MRSurface", "FPV/MRSurface");
             MakeMat("UIOverlay", "FPV/UIOverlay");
+            MakeMat("XRay", "FPV/XRayOutline");
             MakeMat("Grid", "FPV/Grid");
             MakeMat("Blueprint", "FPV/Blueprint");
             MakeMat("VaporwaveSky", "Skybox/VaporwaveGrid");

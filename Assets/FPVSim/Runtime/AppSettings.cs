@@ -14,6 +14,9 @@ namespace FPVSim
     public class RcAxisMap
     {
         public string controlPath = "";   // path relative to device, e.g. "stick/x" or "z"
+        /// <summary>Product name of the device the control belongs to ("" = the RC/gamepad in use). A Bluetooth
+        /// controller often registers several devices; a button may sit on another one than the sticks.</summary>
+        public string device = "";
         public float min = -1f, center = 0f, max = 1f;
         public bool invert;
         public bool IsSet => !string.IsNullOrEmpty(controlPath);
@@ -37,6 +40,7 @@ namespace FPVSim
         public RcAxisMap shoot = new RcAxisMap();     // press = fire a rocket
         public RcAxisMap delete = new RcAxisMap();    // press = delete the gate held in the hand (building only)
         public RcAxisMap gate = new RcAxisMap();      // press = a gate around the quad / delete the one it is in
+        public RcAxisMap weapon = new RcAxisMap();    // press = next weapon / gadget (combat)
         public bool autoMapped;   // standard layout, not calibrated by the pilot
         public int autoMapVersion;   // bumped when the automatic mapping logic improves
         public bool IsComplete => throttle.IsSet && yaw.IsSet && pitch.IsSet && roll.IsSet;
@@ -76,6 +80,11 @@ namespace FPVSim
         public float screenFov = 100f;           // horizontal FOV of the camera feed on the screen
         /// <summary>FPV eye distance relative to a human (1 = 6.3 cm); drone-sized keeps the props out of the eyes.</summary>
         public float fpvStereoScale = 0.3f;
+        // FPV comfort (like real FPV goggles): the image follows the head and never looks around inside the quad,
+        // a dark goggle frame limits it to fpvView degrees (110 = full), the own quad can be hidden
+        public bool fpvLookFixed = true;
+        public float fpvView = 80f;
+        public bool fpvHideQuad;
         public bool showReticle = true;
         public bool showOsd = true;
         public bool showStickOverlay = false;    // live sticks in the OSD
@@ -89,7 +98,7 @@ namespace FPVSim
         public bool roomCollision = true;    // live depth-sensor collision
         public float stickDeadband = 0.01f;
         /// <summary>Rate response time (ms).</summary>
-        public float responseMs = 25f;
+        public float responseMs = 18f;
         /// <summary>Multiplier on the rate preset (all axes).</summary>
         public float rateMul = 1f;
         /// <summary>Liftoff feels ~5-10 % floatier than real gravity.</summary>
@@ -99,6 +108,12 @@ namespace FPVSim
         public float camTiltSpeed = 20f;   // deg/s while an assigned camera-tilt control is held
         public float throttleMid = 0.5f, throttleExpo = 0f;
         public float thrustScale = 0.8f, dragScale = 1f;
+        /// <summary>Sideways grip of the props in turns (rotor drag), 1 = preset. Lower = carries more speed, drifts more.</summary>
+        public float gripScale = 1f;
+        /// <summary>Throttle -> thrust: 0 = quadratic like the real thing (motor rpm ~ throttle, thrust ~ rpm^2), 1 = linear.</summary>
+        public float thrustLinear = 0f;
+        /// <summary>Motor spin-up time (ms), real small motors with light props; spinning down takes 1.6x as long.</summary>
+        public float motorLagMs = 18f;
         public float volume = 0.7f;
 
         public float tiltMaxDeg = 30f;
@@ -183,6 +198,7 @@ namespace FPVSim
             var d = new AppSettings();
             ratePreset = d.ratePreset; rates = d.rates; rateMul = d.rateMul; responseMs = d.responseMs;
             angleMode = d.angleMode; thrustScale = d.thrustScale; dragScale = d.dragScale; gravityScale = d.gravityScale;
+            gripScale = d.gripScale; thrustLinear = d.thrustLinear; motorLagMs = d.motorLagMs;
             throttleMid = d.throttleMid; throttleExpo = d.throttleExpo; questStickExpo = d.questStickExpo;
             stickDeadband = d.stickDeadband; tiltMaxDeg = d.tiltMaxDeg; tiltDeadzoneDeg = d.tiltDeadzoneDeg;
             if (rc == null) rc = new RcCalibration();

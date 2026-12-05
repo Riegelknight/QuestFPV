@@ -48,6 +48,19 @@ namespace FPVSim.Core
         public bool TurtleActive { get; private set; }
 
         float idle = 0.01f;
+        /// <summary>0 = thrust ~ throttle^2, 1 = linear thrust.</summary>
+        public float thrustLinear;
+
+        /// <summary>Throttle (after the curve) -> share of max thrust above idle.</summary>
+        public float ThrustOf(float thr) => Mathf.Lerp(thr * thr, thr, Mathf.Clamp01(thrustLinear));
+
+        /// <summary>Inverse of ThrustOf.</summary>
+        public float ThrottleFor(float y)
+        {
+            float a = Mathf.Clamp01(thrustLinear);
+            if (a > 0.999f) return Mathf.Clamp01(y);
+            return Mathf.Clamp01((-a + Mathf.Sqrt(a * a + 4f * (1f - a) * Mathf.Max(y, 0f))) / (2f * (1f - a)));
+        }
 
         public float ThrottleCurve(float t)
         {
@@ -121,7 +134,7 @@ namespace FPVSim.Core
 
             float thr = ThrottleCurve(Mathf.Clamp01(rc.throttle));
             ThrottleOut = thr;
-            ThrustCmd = idle + thr * thr * (1f - idle);   // thrust ~ rpm^2 ~ throttle^2, like real ESC/motor
+            ThrustCmd = idle + ThrustOf(thr) * (1f - idle);   // default thrust ~ rpm^2 ~ throttle^2, like a real ESC/motor
         }
     }
 }

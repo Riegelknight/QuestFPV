@@ -105,6 +105,7 @@ namespace FPVSim
             room.SetActive(IsRoom);
             RenderSettings.fog = !IsRoom;   // a 6 m room needs no haze
             if (id == "jungle") { RenderSettings.fogColor = new Color(0.45f, 0.55f, 0.45f); RenderSettings.fogStartDistance = 40f; RenderSettings.fogEndDistance = 260f; }
+            else if (id == "valley") { RenderSettings.fogColor = new Color(0.7f, 0.79f, 0.9f); RenderSettings.fogStartDistance = 140f; RenderSettings.fogEndDistance = 700f; }   // the peaks far behind stay visible
             else { RenderSettings.fogColor = new Color(0.68f, 0.76f, 0.86f); RenderSettings.fogStartDistance = 80f; RenderSettings.fogEndDistance = 420f; }
             if (sun)
             {
@@ -237,11 +238,16 @@ namespace FPVSim
             screenMat.SetTexture("_RightTex", settings.screen3D ? rtR : rtL);
             if (scr && !keepScreen) PlaceScreen();
             keepScreen = false;
-            if (drone.Visual) drone.Visual.SetFpvView(fpv);
+            if (drone.Visual)
+            {
+                drone.Visual.SetFpvView(fpv);
+                Prims.SetLayerRecursive(drone.Visual.gameObject, Layers.OwnQuad);
+            }
             HandsAndControllers.HideControllers = fpv;
             rig.Cam.nearClipPlane = fpv ? 0.004f : 0.01f * GiantScale;
             // FpvOnly = what only the quad's camera sees (virtual room, screen OSD): in FPV the eyes ARE that camera
-            rig.Cam.cullingMask = fpv ? ~0 : ~(1 << Layers.FpvOnly);
+            rig.Cam.cullingMask = fpv ? (settings.fpvHideQuad ? ~(1 << Layers.OwnQuad) : ~0) : ~(1 << Layers.FpvOnly);
+            UpdateGoggle(fpv);
             ApplyOsdPlacement();
             UpdateFpvCamFov();
             PlaceScreenCams();
@@ -265,7 +271,9 @@ namespace FPVSim
                 case ViewKind.Fpv:
                     osd.SetTagMode(false);
                     osd.SetPadInFpv(room != null && room.Active);
-                    osd.Attach(drone.CameraMount, 3f, 60f, Layers.World);   // inside the comfortable view, not at the lens edge
+                    // fixed in front of the eyes like on real goggles (never turning with the quad): an anchor, not
+                    // part of the moving world; inside the goggle window
+                    osd.Attach(rig.Cam.transform, 3f, Mathf.Min(60f, settings.fpvView * 0.85f), Layers.World);
                     break;
                 case ViewKind.Screen:
                     osd.SetTagMode(false);
@@ -369,10 +377,62 @@ namespace FPVSim
             Transform off = rig.CameraOffset;
             float s = EyeScale();
             Vector3 headLocal = off.localPosition + off.localRotation * rig.Cam.transform.localPosition;
-            Quaternion oRot = mount.rotation * Quaternion.Inverse(neutral);
+            // fixed look (like FPV goggles): the whole head rotation is taken out, the eyes always look exactly
+            // through the camera - turning the head turns the picture with it, nothing moves against the head
+            Quaternion oRot = settings.fpvLookFixed
+                ? mount.rotation * Quaternion.Inverse(off.localRotation * rig.Cam.transform.localRotation)
+                : mount.rotation * Quaternion.Inverse(neutral);
             Vector3 pos = mount.position - oRot * (headLocal * s);
             rig.Origin.localScale = Vector3.one * s;
             rig.Origin.SetPositionAndRotation(pos, oRot);
+            if (goggle != null && goggle.gameObject.activeSelf)
+            {
+                float d = Mathf.Max(0.3f, 0.02f / Mathf.Max(s, 1e-3f));   // well beyond the near plane
+                goggle.localPosition = new Vector3(0f, 0f, d);
+                goggle.localScale = Vector3.one * d;                       // its geometry is laid out for distance 1
+            }
+        }
+
+        // ------------------------------------------------------------------------------------
+        // FPV goggle frame: black all around a 4:3 window of fpvView degrees, fixed in front of the eyes and drawn
+        // over the world (like the housing of real FPV goggles: the periphery never moves). 110 = no frame.
+        Transform goggle;
+        float goggleFor = -1f;
+
+        void UpdateGoggle(bool fpv)
+        {
+            bool on = fpv && settings.fpvView < 109f;
+            if (goggle == null)
+            {
+                if (!on) return;
+                goggle = new GameObject("FPV Goggle Frame").transform;
+                goggle.SetParent(rig.Cam.transform, false);
+                var mat = new Material(MaterialLib.UIOverlay) { name = "GoggleFrame", renderQueue = 3990 };   // under OSD and menu
+                mat.SetColor("_Color", Color.black);
+                for (int i = 0; i < 4; i++)
+                {
+                    var q = Prims.Make(PrimitiveType.Quad, goggle, Vector3.zero, Vector3.one, mat, false, "Side" + i);
+                    q.layer = Layers.UI;
+                    var r = q.GetComponent<Renderer>();
+                    r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    r.receiveShadows = false;
+                }
+            }
+            goggle.gameObject.SetActive(on);
+            if (!on || Mathf.Approximately(goggleFor, settings.fpvView)) return;
+            goggleFor = settings.fpvView;
+            // in the frame's own units (distance 1): the window's half width / height, the black reaches far out
+            float hw = Mathf.Tan(settings.fpvView * 0.5f * Mathf.Deg2Rad), hh = hw * 0.75f, far = 20f;
+            void Side(int i, float x0, float x1, float y0, float y1)
+            {
+                var t = goggle.GetChild(i);
+                t.localPosition = new Vector3((x0 + x1) * 0.5f, (y0 + y1) * 0.5f, 0f);
+                t.localScale = new Vector3(x1 - x0, y1 - y0, 1f);
+            }
+            Side(0, -far, far, hh, far);      // top
+            Side(1, -far, far, -far, -hh);    // bottom
+            Side(2, -far, -hw, -hh, hh);      // left
+            Side(3, hw, far, -hh, hh);        // right
         }
 
         // ------------------------------------------------------------------------------------

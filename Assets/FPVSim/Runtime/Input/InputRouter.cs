@@ -44,8 +44,13 @@ namespace FPVSim
         public bool FreeCam;
         /// <summary>Right stick (roll = sideways, pitch = forward) while FreeCam is on.</summary>
         public Vector2 FreeStick { get; private set; }
-        /// <summary>Edge: fire a rocket (right trigger, gamepad RT, assigned control, F).</summary>
+        /// <summary>Edge: shoot pressed - charging starts, release fires (right trigger, assigned control, F).</summary>
         public bool ShootRequested { get; private set; }
+        /// <summary>The shoot control is held (charging the shot into a rocket).</summary>
+        public bool ShootHeld { get; private set; }
+        /// <summary>Edge / held: the barrier control (combat): assigned control, Q, or the left trigger while building is locked.</summary>
+        public bool BarrierRequested { get; private set; }
+        public bool BarrierHeld { get; private set; }
         /// <summary>Edge: the delete control (radio) - TrackBuilder deletes the gate held in a hand.</summary>
         public bool DeleteRequested { get; private set; }
         /// <summary>Assigned button: a gate around the quad, or delete the gate the quad is at.</summary>
@@ -203,16 +208,21 @@ namespace FPVSim
             if (QuestButtons.ADown || gesture) reset = true;
             ResetRequested = live && reset;   // a press made while suspended (menu, wizard) is not replayed
 
-            bool view = false, center = false, shoot = false, del = false, gate = false;
+            bool view = false, center = false, shoot = false, del = false, gate = false, held = false, weapon = false, weaponHeld = false;
             if (live && !Wizard.Running && !Learner.Running)
             {
-                if (Active == Rc || extraRcRead) { view = Rc.ViewPressed; shoot = Rc.ShootPressed; del = Rc.DeletePressed; gate = Rc.GatePressed; }
+                if (Active == Rc || extraRcRead) { view = Rc.ViewPressed; shoot = Rc.ShootPressed; del = Rc.DeletePressed; gate = Rc.GatePressed; held = Rc.ShootHeld; weapon = Rc.WeaponPressed; weaponHeld = Rc.WeaponHeld; }
                 var k = Keyboard.current;
-                if (k != null) { view |= k.vKey.wasPressedThisFrame; center |= k.cKey.wasPressedThisFrame; shoot |= k.fKey.wasPressedThisFrame; }
+                if (k != null) { view |= k.vKey.wasPressedThisFrame; center |= k.cKey.wasPressedThisFrame; shoot |= k.fKey.wasPressedThisFrame; held |= k.fKey.isPressed; weapon |= k.qKey.wasPressedThisFrame; weaponHeld |= k.qKey.isPressed; }
                 view |= QuestButtons.BTap;
                 center |= QuestButtons.RStickDown;
                 shoot |= QuestButtons.RTriggerDown;
+                held |= QuestButtons.RTriggerHeld;
+                if (NetworkManager.LocksBuilding) { weapon |= QuestButtons.LTriggerDown; weaponHeld |= QuestButtons.LTriggerHeld; }   // left trigger = gate at the quad, unless nobody may build
             }
+            ShootHeld = held;
+            BarrierRequested = weapon;
+            BarrierHeld = weaponHeld || weapon;
             ViewRequested = view;
             CenterRequested = center;
             ShootRequested = shoot;
@@ -236,7 +246,7 @@ namespace FPVSim
         float[] baseline;
         float timer;
 
-        public static readonly string[] Targets = { "mode", "reset", "camUp", "camDown", "turtle", "view", "menu", "shoot", "delete", "gate" };
+        public static readonly string[] Targets = { "mode", "reset", "camUp", "camDown", "turtle", "view", "menu", "shoot", "delete", "gate", "weapon" };
 
         /// <summary>
         /// Same button, different state: only functions of the same group conflict. Building (delete) and flying
@@ -258,6 +268,7 @@ namespace FPVSim
                 case "shoot": return c.shoot;
                 case "delete": return c.delete;
                 case "gate": return c.gate;
+                case "weapon": return c.weapon;
             }
             return null;
         }
@@ -276,6 +287,7 @@ namespace FPVSim
                 case "shoot": c.shoot = m; break;
                 case "delete": c.delete = m; break;
                 case "gate": c.gate = m; break;
+                case "weapon": c.weapon = m; break;
             }
         }
 
@@ -283,9 +295,17 @@ namespace FPVSim
         {
             device = rc.FindDevice();
             if (device == null) { Message = "Kein Bluetooth-/USB-Controller oder RC-Sender gefunden."; return false; }
+            // every control of every controller device: a Bluetooth controller often registers several devices,
+            // and the button may sit on another one than the sticks (it is then read from that device)
             axes = RcHidInput.LeafAxes(device);
             var stickPaths = new HashSet<string> { s.rc.throttle.controlPath, s.rc.yaw.controlPath, s.rc.pitch.controlPath, s.rc.roll.controlPath };
             axes.RemoveAll(a => stickPaths.Contains(RelPath(a)));
+            foreach (var d in InputSystem.devices)
+            {
+                if (d == device || !(d is Joystick || d is Gamepad) || string.IsNullOrEmpty(d.description.product)) continue;
+                if (d.description.interfaceName == "XRInputV1" || d.name.Contains("XR")) continue;
+                axes.AddRange(RcHidInput.LeafAxes(d));
+            }
             baseline = new float[axes.Count];
             for (int i = 0; i < axes.Count; i++) baseline[i] = axes[i].ReadValue();
             Target = target; Label = label; timer = 0f;
@@ -311,7 +331,8 @@ namespace FPVSim
                 float v = axes[i].ReadValue();
                 float b = baseline[i];
                 if (Mathf.Abs(v - b) < 0.5f) continue;
-                var m = new RcAxisMap { controlPath = RelPath(axes[i]), center = b };
+                var dev = axes[i].device;
+                var m = new RcAxisMap { controlPath = RelPath(axes[i]), center = b, device = dev == device ? "" : dev.description.product };
                 if (v >= b) { m.min = b; m.max = v; m.invert = false; }
                 else { m.min = v; m.max = b; m.invert = true; }
                 Set(s.rc, Target, m);
@@ -324,11 +345,13 @@ namespace FPVSim
                     string g1 = Group(other), g2 = Group(Target);
                     if (g1 != g2 && g1 != "global" && g2 != "global") continue;
                     var om = Get(s.rc, other);
-                    if (om != null && om.IsSet && om.controlPath == m.controlPath) Set(s.rc, other, new RcAxisMap());
+                    if (om != null && om.IsSet && om.controlPath == m.controlPath && om.device == m.device) Set(s.rc, other, new RcAxisMap());
                 }
                 if (string.IsNullOrEmpty(s.rc.deviceProduct)) s.rc.deviceProduct = device.description.product;
                 s.Save();
                 Message = "\"" + Label + "\" = " + axes[i].displayName + " (" + m.controlPath + ")";
+                QuestLog.Mark("Taste zugewiesen: " + Target + " = " + m.controlPath + " auf '" + dev.displayName + "' (" + dev.description.product +
+                              (m.device.Length == 0 ? ", Hauptgerät" : ", Zweitgerät") + ") Ruhe=" + b.ToString("0.00") + " gedrückt=" + v.ToString("0.00"));
                 Target = null;
                 return;
             }

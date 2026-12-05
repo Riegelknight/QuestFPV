@@ -1,0 +1,14 @@
+{
+    "name": "FPVSim.Net.Combat",
+    "rootNamespace": "FPVSim.Net.Combat",
+    "references": [ "FPVSim.Net" ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

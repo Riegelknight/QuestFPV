@@ -33,13 +33,13 @@ namespace FPVSim
 
         float GateSize => game.view.IsRoom ? 0.4f : 1.6f;
         float RigScale => game.rig.Origin.lossyScale.x;
-        bool Allowed => game.view.View != ViewKind.Fpv && !game.menu.IsOpen && !game.BuildLocked && game.race.Track != null;
+        bool Allowed => game.view.View != ViewKind.Fpv && !game.menu.IsOpen && !game.BuildLocked && game.race.Track != null && !NetworkManager.LocksBuilding;
 
         void Update()
         {
             QuestButtons.Update(game.rig);
             // in flight: left trigger (Quest) or the assigned radio / gamepad button = gate at the quad
-            if (game.BuildLocked && !game.menu.IsOpen && (game.input.GateRequested || QuestButtons.LTriggerDown)) GateAtQuad();
+            if (game.BuildLocked && !game.menu.IsOpen && !NetworkManager.LocksBuilding && (game.input.GateRequested || QuestButtons.LTriggerDown)) GateAtQuad();
             if (!Allowed)
             {
                 for (int i = 0; i < 2; i++)
