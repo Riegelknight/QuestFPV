@@ -43,12 +43,26 @@ No arm button: the quad goes live once the throttle has been at zero, and stays 
 | Menu button | menu / pause · hold 2 s to quit |
 | Y / X (hold) | camera up / down |
 | Right trigger | shot (hold to charge a rocket) |
-| Left trigger | place / delete gate (in flight: a gate around the quad, or delete the one it is in) |
-| Right grip / left grip | grab gate (in flight: turtle) / grab gate, kept upright |
+| Right grip (in flight) | turtle mode |
 | Right stick click | recenter (virtual worlds: back to the start) |
 
 In the virtual worlds, before take-off, the right stick moves you: forward / back flies where you
 look, left / right turns the world around you.
+
+**Building tracks**
+
+| Button | |
+|---|---|
+| Left trigger | place / delete gate (in flight: a gate around the quad, or delete the one it is in) |
+| Right grip / left grip | grab gate / grab gate, kept upright |
+
+**Combat & capture the flag** (multiplayer)
+
+| Button | |
+|---|---|
+| Right trigger | tap = fast shot (3–4 hits) · hold 2 s = slow rocket (one hit, breaks walls, can be shot down) |
+| Left trigger (hold) | shoot a growing neon net · release = it hardens into a wall · held too long = it dissolves |
+| A | respawn any time (back after 3 s with full health) |
 
 **Hand tracking:** thumb + middle finger = menu · thumb + index = place/grab a gate (unarmed) or
 reset (armed) · pinch a held gate with the other hand = delete · both palms up for 0.5 s = recenter
