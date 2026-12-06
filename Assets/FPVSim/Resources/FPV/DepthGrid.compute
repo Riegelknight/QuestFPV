@@ -1,0 +1,17 @@
+// QuestFPV: samples a G x G grid of the Quest environment depth (left eye, raw 0..1 depth) for CPU readback.
+#pragma kernel Grid
+
+Texture2DArray<float> _EnvironmentDepthTexture;
+RWStructuredBuffer<float> _Out;
+uint _G;
+float _Size;
+
+[numthreads(8, 8, 1)]
+void Grid(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= _G || id.y >= _G) return;
+    float step = _Size / _G;
+    int px = (int)((id.x + 0.5) * step);
+    int py = (int)((id.y + 0.5) * step);
+    _Out[id.y * _G + id.x] = _EnvironmentDepthTexture.Load(int4(px, py, 0, 0));
+}

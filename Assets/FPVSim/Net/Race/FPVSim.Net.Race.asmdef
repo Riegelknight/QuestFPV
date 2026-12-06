@@ -1,0 +1,14 @@
+{
+    "name": "FPVSim.Net.Race",
+    "rootNamespace": "FPVSim.Net.Race",
+    "references": [ "FPVSim.Net" ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}
